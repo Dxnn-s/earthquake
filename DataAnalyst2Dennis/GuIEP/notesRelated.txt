@@ -1,0 +1,6 @@
+
+Compile the Python code:
+C:\Users\MSmith>python MTgraph.py
+
+Make executable code:
+C:\Users\MSmith>pyinstaller MTgraph.py
