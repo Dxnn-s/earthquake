@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Earthquake Chart Embed</title>
+    <link rel="stylesheet" href="../assets/style.css" />
+    <style>
+      body { margin: 0; padding: 8px; background: transparent; }
+      .controls, .app-header, .app-footer { display: none !important; }
+      .chart-wrap { padding: 0; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  </head>
+  <body>
+    <main class="chart-wrap">
+      <canvas id="chart" height="120"></canvas>
+      <div id="status" class="status"></div>
+    </main>
+    <script>
+      window.EMBED_MODE = true;
+    </script>
+    <script src="../assets/app.js"></script>
+  </body>
+  </html>
+
