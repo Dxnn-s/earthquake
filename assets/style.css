@@ -1,8 +1,9 @@
 :root {
   --bg: #0b1220;
   --panel: #121a2b;
-  --text: #e9eef9;
-  --muted: #9fb0d0;
+  /* Brighter text for better readability */
+  --text: #f6f8ff;
+  --muted: #c5d2ee;
   --accent: #4ea1ff;
   --grid: #243452;
 }
@@ -20,7 +21,7 @@ body {
   padding: 24px 16px 0;
   text-align: center;
 }
-.app-header h1 { margin: 0 0 8px; font-size: 24px; font-weight: 700; }
+.app-header h1 { margin: 0 0 8px; font-size: 24px; font-weight: 800; color: #ffffff; }
 .app-header p { margin: 0; color: var(--muted); }
 
 .controls {

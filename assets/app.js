@@ -134,6 +134,7 @@
               // Rotate labels diagonally to improve readability
               minRotation: 45,
               maxRotation: 75,
+              color: '#f6f8ff',
             },
             bounds: 'ticks',
             grid: { color: 'rgba(36, 52, 82, 0.6)' },
@@ -141,12 +142,18 @@
           y: {
             beginAtZero: true,
             grid: { color: 'rgba(36, 52, 82, 0.6)' },
-            title: { display: true, text: '' },
+            ticks: { color: '#f6f8ff' },
+            title: { display: true, text: '', color: '#f6f8ff' },
           }
         },
         plugins: {
           legend: { display: false },
           tooltip: {
+            backgroundColor: 'rgba(12, 18, 34, 0.95)',
+            borderColor: '#4ea1ff',
+            borderWidth: 1,
+            titleColor: '#f6f8ff',
+            bodyColor: '#f6f8ff',
             callbacks: {
               title: (items) => {
                 const it = items[0];
