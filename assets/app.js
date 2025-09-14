@@ -7,6 +7,8 @@
 
 (function () {
   const USGS_CSV_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.csv';
+  // Default time window for the x-axis (hours)
+  let TIME_WINDOW_HOURS = 24;
 
   const els = {
     minMag: document.getElementById('minMag'),
@@ -73,30 +75,32 @@
   }
 
   function buildDataset(data) {
-    const labels = data.map(d => fmtTime(d.time));
+    const points = data.map(d => ({ x: d.time, y: state.chartType === 'mag' ? d.mag : d.depth }));
     if (state.chartType === 'mag') {
       return {
-        labels,
         datasets: [{
           label: 'Magnitude',
-          data: data.map(d => d.mag),
+          data: points,
           type: 'bar',
           backgroundColor: 'rgba(78,161,255,0.5)',
           borderColor: 'rgba(78,161,255,1)',
           borderWidth: 1,
+          barThickness: 8,
+          maxBarThickness: 12,
         }],
         yTitle: 'Magnitude',
       };
     } else {
       return {
-        labels,
         datasets: [{
           label: 'Depth (km)',
-          data: data.map(d => d.depth),
+          data: points,
           type: 'bar',
           backgroundColor: 'rgba(255,140,0,0.5)',
           borderColor: 'rgba(255,140,0,1)',
           borderWidth: 1,
+          barThickness: 8,
+          maxBarThickness: 12,
         }],
         yTitle: 'Depth (km)',
       };
@@ -113,17 +117,32 @@
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          x: { ticks: { autoSkip: true, maxRotation: 45, minRotation: 0 } },
-          y: { beginAtZero: true }
+          x: {
+            type: 'time',
+            time: { unit: 'hour' },
+            ticks: { autoSkip: true, maxRotation: 0, source: 'auto' },
+            bounds: 'ticks',
+            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            title: { display: true, text: '' },
+          }
         },
         plugins: {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              title: items => items[0]?.label || '',
+              title: (items) => {
+                const it = items[0];
+                const d = it?.parsed?.x ? new Date(it.parsed.x) : (it?.raw?.x ? new Date(it.raw.x) : null);
+                return d ? fmtTime(d) : '';
+              },
               label: item => {
                 const v = item.raw;
-                return state.chartType === 'mag' ? `Magnitude: ${v}` : `Depth: ${v} km`;
+                const y = typeof v === 'object' && v && 'y' in v ? v.y : (typeof item.parsed?.y === 'number' ? item.parsed.y : v);
+                return state.chartType === 'mag' ? `Magnitude: ${y}` : `Depth: ${y} km`;
               },
             }
           }
@@ -139,7 +158,15 @@
     const ds = buildDataset(filtered);
     const chart = ensureChart();
     chart.config.options.scales.y.title = { display: true, text: ds.yTitle };
-    chart.data.labels = ds.labels;
+
+    // Fix the x-axis window to a constant period (default 24h)
+    const now = new Date();
+    const min = new Date(now.getTime() - TIME_WINDOW_HOURS * 60 * 60 * 1000);
+    chart.options.scales.x.min = min;
+    chart.options.scales.x.max = now;
+
+    // Use time-based data points
+    chart.data.labels = [];
     chart.data.datasets = ds.datasets;
     chart.update();
   }
@@ -149,9 +176,11 @@
     const minMag = parseFloat(params.get('minMag'));
     const chart = params.get('chart');
     const region = params.get('region');
+    const windowHours = parseFloat(params.get('windowHours'));
     if (!Number.isNaN(minMag)) state.minMag = minMag;
     if (chart === 'mag' || chart === 'depth') state.chartType = chart;
     if (region) state.region = region;
+    if (!Number.isNaN(windowHours) && windowHours > 0) TIME_WINDOW_HOURS = windowHours;
   }
 
   function bindControls() {
@@ -219,4 +248,3 @@
 
   init();
 })();
-
