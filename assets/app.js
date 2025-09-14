@@ -119,7 +119,15 @@
         scales: {
           x: {
             type: 'time',
-            time: { unit: 'hour' },
+            time: {
+              unit: 'hour',
+              tooltipFormat: 'PP HH:mm', // e.g., Jan 2, 2025 13:45
+              displayFormats: {
+                hour: 'MMM d, HH:mm',
+                minute: 'MMM d, HH:mm',
+                day: 'MMM d'
+              }
+            },
             ticks: { autoSkip: true, maxRotation: 0, source: 'auto' },
             bounds: 'ticks',
             grid: { color: 'rgba(36, 52, 82, 0.6)' },
@@ -141,8 +149,10 @@
               },
               label: item => {
                 const v = item.raw;
-                const y = typeof v === 'object' && v && 'y' in v ? v.y : (typeof item.parsed?.y === 'number' ? item.parsed.y : v);
-                return state.chartType === 'mag' ? `Magnitude: ${y}` : `Depth: ${y} km`;
+                const yVal = typeof v === 'object' && v && 'y' in v ? v.y : (typeof item.parsed?.y === 'number' ? item.parsed.y : v);
+                const y = typeof yVal === 'number' ? yVal : Number(yVal);
+                const formatted = Number.isFinite(y) ? y.toFixed(1) : String(yVal);
+                return state.chartType === 'mag' ? `Magnitude: ${formatted}` : `Depth: ${formatted} km`;
               },
             }
           }
