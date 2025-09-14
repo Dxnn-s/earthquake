@@ -143,7 +143,12 @@
             beginAtZero: true,
             grid: { color: 'rgba(36, 52, 82, 0.6)' },
             ticks: { color: '#f6f8ff' },
-            title: { display: true, text: '', color: '#f6f8ff' },
+            title: {
+              display: true,
+              text: '',
+              color: '#f6f8ff',
+              font: { weight: 'bold', size: 14 },
+            },
           }
         },
         plugins: {
@@ -180,7 +185,9 @@
     setStatus(filtered.length ? '' : 'No data matches your filters.');
     const ds = buildDataset(filtered);
     const chart = ensureChart();
-    chart.config.options.scales.y.title = { display: true, text: ds.yTitle };
+    // Ensure we don't overwrite styling; just set the text/display
+    chart.options.scales.y.title.display = true;
+    chart.options.scales.y.title.text = ds.yTitle;
 
     // Fix the x-axis window to a constant period (default 24h)
     const now = new Date();
