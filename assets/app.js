@@ -128,7 +128,13 @@
                 day: 'MMM d'
               }
             },
-            ticks: { autoSkip: true, maxRotation: 0, source: 'auto' },
+            ticks: {
+              autoSkip: true,
+              source: 'auto',
+              // Rotate labels diagonally to improve readability
+              minRotation: 45,
+              maxRotation: 75,
+            },
             bounds: 'ticks',
             grid: { color: 'rgba(36, 52, 82, 0.6)' },
           },
