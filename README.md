@@ -1,0 +1,43 @@
+GUIEP Earthquake Database scaffold
+=================================
+
+What’s here
+-----------
+- `pipeline/ingest_usgs.py`: pulls USGS events for a lookback window (default 48h), dedupes into V1 with the agreed tolerances (5s/15km strict, 60s/25km + 0.3 mag relaxed), writes CSVs, and can upsert into Postgres/PostGIS (Supabase-compatible) when `DATABASE_URL` is set.
+- `db/schema.sql`: Postgres/PostGIS DDL for V0/V1 tables and alert bookkeeping.
+- `magnitude.py`: existing Streamlit viewer stays untouched.
+
+Minimal path (least work for you)
+---------------------------------
+1) Supabase DB (one-time):
+   - Create a project, go to Extensions → enable PostGIS.
+   - SQL editor → run the contents of `db/schema.sql`.
+   - Copy the `postgres://...` connection string (Service Role works for server side).
+2) Local env:
+   - `cp .env.example .env` and paste your `DATABASE_URL`.
+   - `pip install -r requirements.txt`.
+3) One command to ingest:
+   - `python -m pipeline.ingest_usgs --hours 48`
+     - Writes CSVs to `data/` and upserts into your Supabase DB.
+   - Use `--no-db` if you only want CSVs.
+4) Scheduler (when you’re ready for real-time):
+   - Deploy this repo somewhere (Render/Fly/Railway/GitHub Codespaces runner) and run the same command every minute, or keep it as a long-lived worker container. I can add a minimal `docker-compose.yml` if you want.
+
+Quick start (CSV only, no DB)
+-----------------------------
+1) `pip install -r requirements.txt`
+2) `python -m pipeline.ingest_usgs --hours 48 --output-dir data`
+
+Operational notes
+-----------------
+- The ingester re-sorts events by time before clustering and prefers the most recently updated source record as canonical within a cluster.
+- Re-running the script is idempotent on the unique keys `(src, src_event_id, updated_src)` and `v1_id`.
+- PostGIS indexes are created for time and geography; partitions can be added later if needed.
+
+What remains manual
+-------------------
+- Supabase project creation + PostGIS enable + running `db/schema.sql` (cannot be done from here without your credentials).
+- Pasting secrets (`DATABASE_URL`, later webhook/map keys) into `.env` or your host.
+- Turning on the scheduler/worker in your chosen host.
+- Adjusting dedupe tolerances/weights if you want changes (current defaults match the brief).
+- Wiring alerts/webhooks/dashboard endpoints (not yet implemented).

@@ -1,0 +1,14 @@
+# Virtual envs and caches
+venv/
+.venv/
+__pycache__/
+
+# Local environment and secrets
+.env
+
+# Local data outputs
+data/
+
+# OS/Editor noise
+.DS_Store
+Thumbs.db
