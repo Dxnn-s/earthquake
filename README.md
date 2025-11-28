@@ -59,6 +59,10 @@ Running the ingester off your computer
   - `render.yaml` defines a worker using `Dockerfile.worker`.
   - In Render dashboard: create a new “Blueprint” deploy pointing to this repo; set env var `DATABASE_URL` to your Supabase pooled URL (`...:6543/...?...sslmode=require`).
   - Deploy. The worker will loop every 60s to keep V0/V1 updated.
+- GitHub Actions (free, 5-min cadence):
+  - `.github/workflows/ingest.yml` runs `python -m pipeline.ingest_usgs --hours 48` every 5 minutes (GitHub’s minimum) or on-demand.
+  - In your repo settings → Secrets → Actions: add `DATABASE_URL` (pooled Supabase URI).
+  - Push to main; Actions will start on the schedule. This keeps data flowing without hosting a worker yourself.
 
 Operational notes
 -----------------

@@ -1,0 +1,21 @@
+name: Ingest USGS to Supabase
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"  # every 5 minutes (GitHub Actions minimum granularity)
+  workflow_dispatch:
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+      - name: Run ingester (48h window)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m pipeline.ingest_usgs --hours 48
