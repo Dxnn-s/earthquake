@@ -47,6 +47,15 @@ Streamlit app against your API
 - Run `streamlit run magnitude.py`
 - The app calls `/api/earthquakes?format=geojson&limit=2000` with a 48h window and plots magnitude/depth over time using canonical V1 data.
 
+Running the ingester off your computer
+--------------------------------------
+- Containerized worker (Render/Railway/Fly/etc.): use `Dockerfile.worker`. Set `DATABASE_URL` in the platform env, and run the image. It loops every 60s:
+  - `CMD`: `while true; do python -m pipeline.ingest_usgs --hours 48; sleep 60; done`
+- Local Docker test:
+  - `docker build -f Dockerfile.worker -t guiep-worker .`
+  - `docker run --rm -e DATABASE_URL="postgresql://...:6543/postgres?sslmode=require" guiep-worker`
+- Cron/Task Scheduler (non-container): run `python -m pipeline.ingest_usgs --hours 48` every minute with `DATABASE_URL` set.
+
 Operational notes
 -----------------
 - The ingester re-sorts events by time before clustering and prefers the most recently updated source record as canonical within a cluster.
