@@ -9,6 +9,9 @@ __pycache__/
 # Local data outputs
 data/
 
+# Node modules (for Vercel API)
+node_modules/
+
 # OS/Editor noise
 .DS_Store
 Thumbs.db

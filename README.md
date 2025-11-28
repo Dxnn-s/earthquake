@@ -5,6 +5,7 @@ What’s here
 -----------
 - `pipeline/ingest_usgs.py`: pulls USGS events for a lookback window (default 48h), dedupes into V1 with the agreed tolerances (5s/15km strict, 60s/25km + 0.3 mag relaxed), writes CSVs, and can upsert into Postgres/PostGIS (Supabase-compatible) when `DATABASE_URL` is set.
 - `db/schema.sql`: Postgres/PostGIS DDL for V0/V1 tables and alert bookkeeping.
+- `api/earthquakes.js`: Vercel serverless endpoint that queries V1 in Supabase and returns JSON or GeoJSON.
 - `magnitude.py`: existing Streamlit viewer stays untouched.
 
 Minimal path (least work for you)
@@ -22,6 +23,18 @@ Minimal path (least work for you)
    - Use `--no-db` if you only want CSVs.
 4) Scheduler (when you’re ready for real-time):
    - Deploy this repo somewhere (Render/Fly/Railway/GitHub Codespaces runner) and run the same command every minute, or keep it as a long-lived worker container. I can add a minimal `docker-compose.yml` if you want.
+
+Using the Supabase DB from Vercel
+---------------------------------
+- Set `DATABASE_URL` in Vercel project settings (use the Supabase *pooled* connection string with `sslmode=require`).
+- Deploy; the serverless function at `/api/earthquakes` will query V1 (`earthquake_clusters_v1`).
+- Query parameters (all optional):
+  - `start`, `end` (ISO timestamps, UTC)
+  - `minmag`, `maxmag` (numbers)
+  - `lat`, `lon`, `radius_km` (for ST_DWithin geo filter)
+  - `limit` (default 200, max 2000)
+  - `format=geojson` to get a FeatureCollection; otherwise returns `{ data, count }`.
+- Example: `/api/earthquakes?minmag=5&lat=35&lon=140&radius_km=500&format=geojson`
 
 Quick start (CSV only, no DB)
 -----------------------------

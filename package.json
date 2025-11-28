@@ -1,0 +1,9 @@
+{
+  "name": "guiep-earthquake-api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.11.3"
+  }
+}
