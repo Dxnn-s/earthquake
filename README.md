@@ -6,7 +6,7 @@ What’s here
 - `pipeline/ingest_usgs.py`: pulls USGS events for a lookback window (default 48h), dedupes into V1 with the agreed tolerances (5s/15km strict, 60s/25km + 0.3 mag relaxed), writes CSVs, and can upsert into Postgres/PostGIS (Supabase-compatible) when `DATABASE_URL` is set.
 - `db/schema.sql`: Postgres/PostGIS DDL for V0/V1 tables and alert bookkeeping.
 - `api/earthquakes.js`: Vercel serverless endpoint that queries V1 in Supabase and returns JSON or GeoJSON.
-- `magnitude.py`: existing Streamlit viewer stays untouched.
+- `magnitude.py`: Streamlit viewer now reads from the Vercel API (Supabase-backed) instead of the public USGS CSV.
 
 Minimal path (least work for you)
 ---------------------------------
@@ -40,6 +40,12 @@ Quick start (CSV only, no DB)
 -----------------------------
 1) `pip install -r requirements.txt`
 2) `python -m pipeline.ingest_usgs --hours 48 --output-dir data`
+
+Streamlit app against your API
+------------------------------
+- Set `EARTHQUAKE_API_BASE` (e.g., `https://your-vercel-app.vercel.app`) or let it default to `http://localhost:3000`.
+- Run `streamlit run magnitude.py`
+- The app calls `/api/earthquakes?format=geojson&limit=2000` with a 48h window and plots magnitude/depth over time using canonical V1 data.
 
 Operational notes
 -----------------

@@ -1,20 +1,61 @@
+import os
+import datetime as dt
+
 import pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
+import requests
 
-USGS_CSV_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.csv"
+# Base URL for the Vercel API. Set EARTHQUAKE_API_BASE to your deployed host (e.g., https://yourapp.vercel.app).
+API_BASE = os.getenv("EARTHQUAKE_API_BASE", "http://localhost:3000")
+DEFAULT_LOOKBACK_HOURS = 48
 
-def load_earthquake_data(url=USGS_CSV_URL):
+
+def load_earthquake_data():
+    """
+    Pull canonical V1 events from the Vercel API (Supabase-backed).
+    Falls back to empty DataFrame on error.
+    """
+    end = dt.datetime.now(tz=dt.timezone.utc)
+    start = end - dt.timedelta(hours=DEFAULT_LOOKBACK_HOURS)
+    params = {
+        "format": "geojson",
+        "limit": 2000,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+    }
+    url = f"{API_BASE.rstrip('/')}/api/earthquakes"
     try:
-        df = pd.read_csv(url)
+        resp = requests.get(url, params=params, timeout=20)
+        resp.raise_for_status()
+        data = resp.json()
     except Exception as e:
-        st.error(f"Failed to load data: {e}")
+        st.error(f"Failed to load data from API: {e}")
         return pd.DataFrame()
-    # Parse time column
-    df['time'] = pd.to_datetime(df['time'], errors='coerce')
-    df = df.dropna(subset=['time', 'mag', 'depth'])
-    df = df.sort_values('time')
+
+    features = data.get("features", [])
+    rows = []
+    for f in features:
+        props = f.get("properties", {}) or {}
+        geom = f.get("geometry", {}) or {}
+        coords = geom.get("coordinates") or [None, None, None]
+        lon, lat, depth = (coords + [None, None, None])[:3]
+        rows.append(
+            {
+                "time": pd.to_datetime(props.get("time_utc")),
+                "mag": props.get("best_mag"),
+                "mag_type": props.get("best_mag_type"),
+                "depth": depth,
+                "latitude": lat,
+                "longitude": lon,
+                "place": props.get("place"),
+            }
+        )
+
+    df = pd.DataFrame(rows)
+    df = df.dropna(subset=["time", "mag", "depth"])
+    df = df.sort_values("time")
     return df
 
 def plot_mag_over_time(df):
@@ -48,8 +89,8 @@ def plot_depth_over_time(df):
     st.pyplot(fig)
 
 def main():
-    st.title("USGS Earthquake Data Explorer")
-    st.write("Automatically updated with the latest data from the USGS.")
+    st.title("GUIEP Earthquake Data Explorer")
+    st.write("Using canonical V1 events from Supabase via the Vercel API.")
     df = load_earthquake_data()
     if df.empty:
         st.stop()
