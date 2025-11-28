@@ -1,0 +1,10 @@
+services:
+  - type: worker
+    name: guiep-ingester
+    env: docker
+    dockerfilePath: Dockerfile.worker
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false  # set in Render dashboard to your Supabase pooled URI (port 6543, sslmode=require)
+    # Optional: adjust interval by changing CMD in Dockerfile.worker if you want a different cadence.

@@ -55,6 +55,10 @@ Running the ingester off your computer
   - `docker build -f Dockerfile.worker -t guiep-worker .`
   - `docker run --rm -e DATABASE_URL="postgresql://...:6543/postgres?sslmode=require" guiep-worker`
 - Cron/Task Scheduler (non-container): run `python -m pipeline.ingest_usgs --hours 48` every minute with `DATABASE_URL` set.
+- Render deploy:
+  - `render.yaml` defines a worker using `Dockerfile.worker`.
+  - In Render dashboard: create a new “Blueprint” deploy pointing to this repo; set env var `DATABASE_URL` to your Supabase pooled URL (`...:6543/...?...sslmode=require`).
+  - Deploy. The worker will loop every 60s to keep V0/V1 updated.
 
 Operational notes
 -----------------
