@@ -1,0 +1,15 @@
+[Unit]
+Description=GUIEP Earthquake Worker (USGS -> V0/V1)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/guiep.env
+WorkingDirectory=/opt/guiep
+ExecStart=/usr/bin/python -m worker.main
+Restart=always
+RestartSec=5
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

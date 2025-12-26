@@ -7,6 +7,19 @@ What’s here
 - `db/schema.sql`: Postgres/PostGIS DDL for V0/V1 tables and alert bookkeeping.
 - `api/earthquakes.js`: Vercel serverless endpoint that queries V1 in Supabase and returns JSON or GeoJSON.
 - `magnitude.py`: Streamlit viewer now reads from the Vercel API (Supabase-backed) instead of the public USGS CSV.
+- `docker-compose.yml`: local stack with Postgres 15 + PostGIS, FastAPI, and the USGS worker.
+- `api/main.py`: FastAPI service that serves V1 data as JSON, GeoJSON, or CSV (UTC timestamps).
+- `worker/main.py`: Python loop that re-pulls the last 48h from USGS every 60s and upserts into PostGIS.
+- `scripts/wait_for_db.sh`: helper used by the containers to pause until Postgres is ready.
+
+Local dev via Docker
+--------------------
+1) `cp .env.example .env` (adjust passwords if needed). Defaults are UTC and WGS84 (EPSG:4326).
+2) `docker compose up --build`
+   - `db`: Postgres 15 + PostGIS, seeded by `db/schema.sql`.
+   - `api`: FastAPI at http://localhost:8000/v1/earthquakes?format=geojson
+   - `worker`: polls USGS every 60s with a 48h lookback and writes UTC `time_utc` into the DB.
+3) Stop the stack with `docker compose down`. Data lives in the `db_data` volume; CSVs land in `./data/`.
 
 Minimal path (least work for you)
 ---------------------------------

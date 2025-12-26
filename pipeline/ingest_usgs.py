@@ -209,7 +209,7 @@ def ensure_schema(conn) -> None:
             CREATE EXTENSION IF NOT EXISTS postgis;
             CREATE TABLE IF NOT EXISTS v0_raw (
                 id BIGSERIAL PRIMARY KEY,
-                src TEXT NOT NULL,
+                src TEXT NOT NULL DEFAULT 'USGS',
                 src_event_id TEXT NOT NULL,
                 updated_src TIMESTAMPTZ,
                 ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -228,8 +228,8 @@ def ensure_schema(conn) -> None:
                 mag DOUBLE PRECISION,
                 mag_type TEXT,
                 place TEXT,
-                geom GEOGRAPHY(POINT, 4326) NOT NULL,
                 status TEXT,
+                geom GEOGRAPHY(POINT, 4326) NOT NULL,
                 tsunami INT,
                 sig INT,
                 rms DOUBLE PRECISION,
@@ -238,25 +238,28 @@ def ensure_schema(conn) -> None:
                 mmi DOUBLE PRECISION,
                 alert TEXT
             );
+            CREATE INDEX IF NOT EXISTS idx_earthquakes_v0_src_event ON earthquakes_v0(src, src_event_id);
             CREATE INDEX IF NOT EXISTS idx_earthquakes_v0_time ON earthquakes_v0(time_utc);
+            CREATE INDEX IF NOT EXISTS idx_earthquakes_v0_updated ON earthquakes_v0(updated_src);
             CREATE INDEX IF NOT EXISTS idx_earthquakes_v0_geom ON earthquakes_v0 USING GIST (geom);
             CREATE TABLE IF NOT EXISTS earthquake_clusters_v1 (
                 v1_id UUID PRIMARY KEY,
                 time_utc TIMESTAMPTZ NOT NULL,
                 latitude DOUBLE PRECISION NOT NULL,
                 longitude DOUBLE PRECISION NOT NULL,
-                geom GEOGRAPHY(POINT, 4326) NOT NULL,
+                best_depth_km DOUBLE PRECISION,
                 best_mag DOUBLE PRECISION,
                 best_mag_type TEXT,
-                best_depth_km DOUBLE PRECISION,
                 place TEXT,
                 canonical_src TEXT,
                 canonical_src_event_id TEXT,
                 sources JSONB,
                 first_seen TIMESTAMPTZ,
-                last_updated TIMESTAMPTZ
+                last_updated TIMESTAMPTZ,
+                geom GEOGRAPHY(POINT, 4326) NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_earthquake_clusters_v1_time ON earthquake_clusters_v1(time_utc);
+            CREATE INDEX IF NOT EXISTS idx_earthquake_clusters_v1_best_mag ON earthquake_clusters_v1(best_mag);
             CREATE INDEX IF NOT EXISTS idx_earthquake_clusters_v1_geom ON earthquake_clusters_v1 USING GIST (geom);
             CREATE TABLE IF NOT EXISTS v1_membership (
                 v0_id BIGINT REFERENCES earthquakes_v0(v0_id) ON DELETE CASCADE,

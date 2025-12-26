@@ -1,0 +1,15 @@
+[Unit]
+Description=GUIEP Earthquake API (FastAPI)
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/guiep.env
+WorkingDirectory=/opt/guiep
+ExecStart=/usr/bin/python -m uvicorn api.main:app --host 0.0.0.0 --port ${API_PORT:-8000}
+Restart=always
+RestartSec=5
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

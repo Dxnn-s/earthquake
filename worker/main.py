@@ -1,0 +1,497 @@
+"""Poll USGS, ingest V0 rows, and update V1 deduped clusters."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import time
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from worker.db import get_conn
+from worker.usgs_client import fetch
+
+# Dedup tolerances (env-configurable)
+STRICT_TIME_S = int(os.getenv("DEDUP_STRICT_TIME_S", "5"))
+STRICT_DIST_KM = float(os.getenv("DEDUP_STRICT_DIST_KM", "15"))
+RELAXED_TIME_S = int(os.getenv("DEDUP_RELAXED_TIME_S", "60"))
+RELAXED_DIST_KM = float(os.getenv("DEDUP_RELAXED_DIST_KM", "25"))
+RELAXED_MAG_DIFF = float(os.getenv("DEDUP_RELAXED_MAG_DIFF", "0.3"))
+SEARCH_TIME_WINDOW_S = max(RELAXED_TIME_S, 60)
+ALERT_MAG_THRESHOLD = float(os.getenv("ALERT_MAG_THRESHOLD", "5.5"))
+ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")
+
+
+def parse_millis_timestamp(value: Optional[float]) -> Optional[dt.datetime]:
+    if value is None:
+        return None
+    try:
+        return dt.datetime.fromtimestamp(value / 1000, tz=dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def normalize_feature(feature: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    props = feature.get("properties") or {}
+    geom = feature.get("geometry") or {}
+    coords = geom.get("coordinates") or []
+    if len(coords) < 2:
+        return None
+    lon, lat = coords[0], coords[1]
+    depth = coords[2] if len(coords) > 2 else None
+    time_utc = parse_millis_timestamp(props.get("time"))
+    updated_src = parse_millis_timestamp(props.get("updated")) or parse_millis_timestamp(props.get("time"))
+    if time_utc is None or lat is None or lon is None:
+        return None
+    return {
+        "src": "USGS",
+        "src_event_id": feature.get("id"),
+        "time_utc": time_utc,
+        "updated_src": updated_src,
+        "latitude": lat,
+        "longitude": lon,
+        "depth_km": depth,
+        "mag": props.get("mag"),
+        "mag_type": props.get("magType"),
+        "place": props.get("place"),
+        "status": props.get("status"),
+        "raw": feature,
+    }
+
+
+def upsert_feature(conn, ev: Dict[str, Any]) -> Tuple[bool, bool, Optional[int]]:
+    """Insert raw + normalized rows; returns (inserted_raw, inserted_norm, v0_id)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH ins AS (
+                INSERT INTO v0_raw (src, src_event_id, updated_src, payload)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (src, src_event_id, updated_src) DO NOTHING
+                RETURNING id
+            )
+            SELECT
+                COALESCE((SELECT id FROM ins),
+                         (SELECT id FROM v0_raw WHERE src=%s AND src_event_id=%s AND updated_src=%s LIMIT 1)) AS id,
+                EXISTS (SELECT 1 FROM ins) AS inserted
+            """,
+            (
+                ev["src"],
+                ev["src_event_id"],
+                ev.get("updated_src"),
+                ev["raw"],
+                ev["src"],
+                ev["src_event_id"],
+                ev.get("updated_src"),
+            ),
+        )
+        row = cur.fetchone()
+        raw_id = row["id"]
+        inserted_raw = row["inserted"]
+
+        if raw_id is None:
+            return False, False, None
+
+        cur.execute(
+            """
+            INSERT INTO earthquakes_v0 (
+                v0_id, src, src_event_id, time_utc, updated_src, latitude, longitude, depth_km,
+                mag, mag_type, place, status, geom
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s,
+                ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography
+            )
+            ON CONFLICT (v0_id) DO NOTHING
+            """,
+            (
+                raw_id,
+                ev["src"],
+                ev["src_event_id"],
+                ev["time_utc"],
+                ev.get("updated_src"),
+                ev["latitude"],
+                ev["longitude"],
+                ev.get("depth_km"),
+                ev.get("mag"),
+                ev.get("mag_type"),
+                ev.get("place"),
+                ev.get("status"),
+                ev["longitude"],
+                ev["latitude"],
+            ),
+        )
+        inserted_norm = cur.rowcount > 0
+    conn.commit()
+    return inserted_raw, inserted_norm, raw_id
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Return distance in kilometers between two lat/lon points."""
+    from math import asin, cos, radians, sin, sqrt
+
+    r = 6371.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return 2 * r * asin(sqrt(a))
+
+
+def load_event(conn, v0_id: int) -> Optional[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT v0_id, src, src_event_id, time_utc, updated_src, latitude, longitude, depth_km,
+                   mag, mag_type, place, status
+            FROM earthquakes_v0
+            WHERE v0_id = %s
+            """,
+            (v0_id,),
+        )
+        row = cur.fetchone()
+    return row
+
+
+def find_candidate_clusters(conn, ev: Dict[str, Any]) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT v1_id, time_utc, latitude, longitude, best_mag,
+                   ST_Distance(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) AS dist_m
+            FROM earthquake_clusters_v1
+            WHERE time_utc BETWEEN %s - MAKE_INTERVAL(secs => %s) AND %s + MAKE_INTERVAL(secs => %s)
+              AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)
+            ORDER BY dist_m ASC, time_utc ASC
+            """,
+            (
+                ev["longitude"],
+                ev["latitude"],
+                ev["time_utc"],
+                SEARCH_TIME_WINDOW_S,
+                ev["time_utc"],
+                SEARCH_TIME_WINDOW_S,
+                ev["longitude"],
+                ev["latitude"],
+                RELAXED_DIST_KM * 1000,
+            ),
+        )
+        rows = cur.fetchall()
+    return rows or []
+
+
+def classify_match(ev: Dict[str, Any], cluster: Dict[str, Any]) -> Optional[str]:
+    dt_seconds = abs((ev["time_utc"] - cluster["time_utc"]).total_seconds())
+    dist_km = (cluster["dist_m"] or 0.0) / 1000.0
+    ev_mag = ev.get("mag")
+    cl_mag = cluster.get("best_mag")
+    mag_diff_ok = True
+    if ev_mag is not None and cl_mag is not None:
+        mag_diff_ok = abs(ev_mag - cl_mag) <= RELAXED_MAG_DIFF
+    if dt_seconds <= STRICT_TIME_S and dist_km <= STRICT_DIST_KM:
+        return "strict"
+    if dt_seconds <= RELAXED_TIME_S and dist_km <= RELAXED_DIST_KM and mag_diff_ok:
+        return "relaxed"
+    return None
+
+
+def serialize_source(ev: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "src": ev["src"],
+        "src_event_id": ev["src_event_id"],
+        "time_utc": ev["time_utc"].isoformat().replace("+00:00", "Z"),
+        "updated_src": ev["updated_src"].isoformat().replace("+00:00", "Z") if ev.get("updated_src") else None,
+        "mag": ev.get("mag"),
+        "depth_km": ev.get("depth_km"),
+        "lat": ev.get("latitude"),
+        "lon": ev.get("longitude"),
+    }
+
+
+def recompute_cluster(conn, v1_id: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT ev.v0_id, ev.src, ev.src_event_id, ev.time_utc, ev.updated_src, ev.latitude, ev.longitude,
+                   ev.depth_km, ev.mag, ev.mag_type, ev.place
+            FROM v1_membership m
+            JOIN earthquakes_v0 ev ON ev.v0_id = m.v0_id
+            WHERE m.v1_id = %s
+            """,
+            (v1_id,),
+        )
+        events = cur.fetchall()
+        cur.execute(
+            "SELECT first_seen FROM earthquake_clusters_v1 WHERE v1_id = %s",
+            (v1_id,),
+        )
+        row = cur.fetchone()
+        first_seen_existing = row["first_seen"] if row else None
+
+    if not events:
+        return
+
+    def updated_key(ev: Dict[str, Any]) -> dt.datetime:
+        return ev.get("updated_src") or ev["time_utc"]
+
+    canonical = max(events, key=updated_key)
+    best_mag = canonical.get("mag")
+    if best_mag is None:
+        mags = [e["mag"] for e in events if e.get("mag") is not None]
+        best_mag = max(mags) if mags else None
+
+    last_updated = max(updated_key(e) for e in events)
+    sources = [serialize_source(e) for e in events]
+    first_seen = first_seen_existing or dt.datetime.now(tz=dt.timezone.utc)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE earthquake_clusters_v1
+            SET time_utc = %s,
+                latitude = %s,
+                longitude = %s,
+                best_depth_km = %s,
+                best_mag = %s,
+                best_mag_type = %s,
+                place = %s,
+                canonical_src = %s,
+                canonical_src_event_id = %s,
+                sources = %s,
+                first_seen = LEAST(COALESCE(first_seen, %s), %s),
+                last_updated = %s,
+                geom = ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography
+            WHERE v1_id = %s
+            """,
+            (
+                canonical["time_utc"],
+                canonical["latitude"],
+                canonical["longitude"],
+                canonical.get("depth_km"),
+                best_mag,
+                canonical.get("mag_type"),
+                canonical.get("place"),
+                "USGS",
+                canonical.get("src_event_id"),
+                json.dumps(sources),
+                first_seen,
+                canonical["time_utc"],
+                last_updated,
+                canonical["longitude"],
+                canonical["latitude"],
+                v1_id,
+            ),
+        )
+    conn.commit()
+
+
+def create_cluster(conn, ev: Dict[str, Any]) -> str:
+    v1_id = str(uuid.uuid4())
+    sources = [serialize_source(ev)]
+    now = dt.datetime.now(tz=dt.timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO earthquake_clusters_v1 (
+                v1_id, time_utc, latitude, longitude, best_depth_km, best_mag, best_mag_type, place,
+                canonical_src, canonical_src_event_id, sources, first_seen, last_updated, geom
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography)
+            """,
+            (
+                v1_id,
+                ev["time_utc"],
+                ev["latitude"],
+                ev["longitude"],
+                ev.get("depth_km"),
+                ev.get("mag"),
+                ev.get("mag_type"),
+                ev.get("place"),
+                "USGS",
+                ev.get("src_event_id"),
+                json.dumps(sources),
+                now,
+                ev.get("updated_src") or ev["time_utc"],
+                ev["longitude"],
+                ev["latitude"],
+            ),
+        )
+    conn.commit()
+    return v1_id
+
+
+def attach_membership(conn, v0_id: int, v1_id: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO v1_membership (v0_id, v1_id)
+            VALUES (%s, %s)
+            ON CONFLICT (v0_id) DO UPDATE SET v1_id = EXCLUDED.v1_id
+            """,
+            (v0_id, v1_id),
+        )
+    conn.commit()
+
+
+def fetch_cluster(conn, v1_id: str) -> Optional[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT v1_id, time_utc, latitude, longitude, best_depth_km, best_mag, best_mag_type,
+                   place, canonical_src, canonical_src_event_id
+            FROM earthquake_clusters_v1
+            WHERE v1_id = %s
+            """,
+            (v1_id,),
+        )
+        row = cur.fetchone()
+    return row
+
+
+def alert_already_fired(conn, v1_id: str, threshold: float) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT 1 FROM alerts_fired
+            WHERE v1_id = %s AND threshold = %s
+            """,
+            (v1_id, threshold),
+        )
+        row = cur.fetchone()
+    return bool(row)
+
+
+def record_alert(conn, v1_id: str, threshold: float) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO alerts_fired (v1_id, threshold) VALUES (%s, %s)
+            ON CONFLICT DO NOTHING
+            """,
+            (v1_id, threshold),
+        )
+    conn.commit()
+
+
+def send_webhook(payload: Dict[str, Any]) -> None:
+    if not ALERT_WEBHOOK_URL:
+        return
+    try:
+        resp = requests.post(ALERT_WEBHOOK_URL, json=payload, timeout=10)
+        resp.raise_for_status()
+    except Exception as exc:
+        print(f"[alerts] webhook failed: {exc}")
+
+
+def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
+    state = fetch_cluster(conn, v1_id)
+    if not state:
+        return
+    best_mag = state.get("best_mag")
+    if best_mag is None or best_mag <= ALERT_MAG_THRESHOLD:
+        return
+    if prev_best_mag is not None and prev_best_mag > ALERT_MAG_THRESHOLD:
+        return
+    if alert_already_fired(conn, v1_id, ALERT_MAG_THRESHOLD):
+        return
+    payload = {
+        "v1_id": v1_id,
+        "time_utc": state.get("time_utc").isoformat().replace("+00:00", "Z") if state.get("time_utc") else None,
+        "lat": state.get("latitude"),
+        "lon": state.get("longitude"),
+        "best_mag": state.get("best_mag"),
+        "best_depth_km": state.get("best_depth_km"),
+        "place": state.get("place"),
+        "canonical_src_event_id": state.get("canonical_src_event_id"),
+    }
+    send_webhook(payload)
+    record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
+    print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
+
+
+def update_v1_clusters(conn, v0_ids: List[int]) -> None:
+    for v0_id in v0_ids:
+        ev = load_event(conn, v0_id)
+        if ev is None:
+            continue
+        prev_best_mag: Optional[float] = None
+        candidates = find_candidate_clusters(conn, ev)
+        match_v1: Optional[str] = None
+        for cand in candidates:
+            match_type = classify_match(ev, cand)
+            if match_type == "strict":
+                match_v1 = cand["v1_id"]
+                break
+            if match_type == "relaxed" and match_v1 is None:
+                match_v1 = cand["v1_id"]
+        if match_v1 is None:
+            match_v1 = create_cluster(conn, ev)
+        else:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT best_mag FROM earthquake_clusters_v1 WHERE v1_id = %s",
+                    (match_v1,),
+                )
+                row = cur.fetchone()
+                prev_best_mag = row["best_mag"] if row else None
+        attach_membership(conn, v0_id, match_v1)
+        recompute_cluster(conn, match_v1)
+        trigger_alert_if_needed(conn, match_v1, prev_best_mag)
+
+
+def ingest_once() -> None:
+    load_dotenv()
+    backfill_hours = int(os.getenv("WORKER_LOOKBACK_HOURS", "48"))
+    now = dt.datetime.now(tz=dt.timezone.utc)
+    start = now - dt.timedelta(hours=backfill_hours)
+    features = fetch(start, now)
+    fetched = len(features)
+    raw_inserted = 0
+    norm_inserted = 0
+    skipped = 0
+    new_v0_ids: List[int] = []
+    with get_conn() as conn:
+        for feat in features:
+            ev = normalize_feature(feat)
+            if ev is None:
+                skipped += 1
+                continue
+            inserted_raw, inserted_norm, v0_id = upsert_feature(conn, ev)
+            if inserted_raw:
+                raw_inserted += 1
+            if inserted_norm:
+                norm_inserted += 1
+                if v0_id is not None:
+                    new_v0_ids.append(v0_id)
+            if not inserted_raw and not inserted_norm:
+                skipped += 1
+        if new_v0_ids:
+            update_v1_clusters(conn, new_v0_ids)
+    print(
+        f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
+        f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} skipped={skipped}"
+    )
+
+
+def main() -> None:
+    load_dotenv()
+    poll_seconds = int(os.getenv("WORKER_POLL_INTERVAL_SECONDS", "60"))
+    while True:
+        try:
+            ingest_once()
+        except Exception as exc:
+            import traceback
+
+            traceback.print_exc()
+            print(f"[USGS ingest] iteration failed: {exc}")
+        time.sleep(max(1, poll_seconds))
+
+
+if __name__ == "__main__":
+    main()

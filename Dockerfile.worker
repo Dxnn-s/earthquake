@@ -1,15 +1,17 @@
 # Worker container to run the USGS ingester in a loop (suitable for Render/Railway/Fly/any container host).
 FROM python:3.11-slim
 
-WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV TZ=UTC
 
-# System deps (none for now); keep image slim.
+WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Expect DATABASE_URL env var to be provided by the platform.
-# Loop every 60 seconds, re-pulling the last 48h.
-CMD ["bash", "-c", "while true; do python -m pipeline.ingest_usgs --hours 48; sleep 60; done"]
+# Keep pulling USGS every WORKER_POLL_INTERVAL_SECONDS (default 60s) and re-run the last
+# WORKER_LOOKBACK_HOURS (default 48h). Will skip DB writes when WORKER_NO_DB is set.
+CMD ["bash", "-c", "scripts/wait_for_db.sh 40 3 && python -m worker.main"]

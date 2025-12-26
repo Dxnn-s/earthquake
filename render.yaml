@@ -1,4 +1,16 @@
 services:
+  - type: web
+    name: guiep-api
+    env: docker
+    dockerfilePath: api/Dockerfile
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false  # set in Render dashboard
+      - key: API_PORT
+        value: 8000
+    healthCheckPath: /health
+
   - type: worker
     name: guiep-ingester
     env: docker
@@ -6,5 +18,13 @@ services:
     autoDeploy: true
     envVars:
       - key: DATABASE_URL
-        sync: false  # set in Render dashboard to your Supabase pooled URI (port 6543, sslmode=require)
+        sync: false  # set in Render dashboard to your Postgres/PostGIS URI
+      - key: WORKER_POLL_INTERVAL_SECONDS
+        value: 60
+      - key: WORKER_LOOKBACK_HOURS
+        value: 48
+      - key: ALERT_MAG_THRESHOLD
+        value: 5.5
+      - key: ALERT_WEBHOOK_URL
+        sync: false  # optional
     # Optional: adjust interval by changing CMD in Dockerfile.worker if you want a different cadence.
