@@ -43,6 +43,8 @@
     status: document.getElementById("status"),
     list: document.getElementById("list"),
     refreshBtn: document.getElementById("refreshBtn"),
+    alertsList: document.getElementById("alertsList"),
+    alertsRefresh: document.getElementById("alertsRefresh"),
   };
 
   function buildUrl() {
@@ -107,6 +109,28 @@
     }
   }
 
+  async function fetchAlerts() {
+    const base = state.apiBase || "";
+    const prefix = base.endsWith("/") ? base.slice(0, -1) : base;
+    const url = `${prefix}/v1/alerts?limit=10`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const alerts = await resp.json();
+      controls.alertsList.innerHTML = "";
+      alerts.forEach((a) => {
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <div class="title">Mag ${a.best_mag ?? "?"} @ ${a.place || "Unknown"}</div>
+          <div class="meta">Fired: ${a.fired_at || "?"} • Threshold ${a.threshold}</div>
+        `;
+        controls.alertsList.appendChild(li);
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   function bindControls() {
     controls.timeRange.addEventListener("change", (e) => {
       state.hours = Number(e.target.value);
@@ -126,8 +150,11 @@
       fetchAndRender();
     });
     controls.refreshBtn.addEventListener("click", () => fetchAndRender());
+    controls.alertsRefresh.addEventListener("click", () => fetchAlerts());
   }
 
   bindControls();
   fetchAndRender();
+  fetchAlerts();
+  setInterval(fetchAlerts, 30000);
 })();

@@ -67,6 +67,8 @@ def normalize_feature(feature: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def upsert_feature(conn, ev: Dict[str, Any]) -> Tuple[bool, bool, Optional[int]]:
     """Insert raw + normalized rows; returns (inserted_raw, inserted_norm, v0_id)."""
     with conn.cursor() as cur:
+        import json as _json
+
         cur.execute(
             """
             WITH ins AS (
@@ -84,7 +86,7 @@ def upsert_feature(conn, ev: Dict[str, Any]) -> Tuple[bool, bool, Optional[int]]
                 ev["src"],
                 ev["src_event_id"],
                 ev.get("updated_src"),
-                ev["raw"],
+                _json.dumps(ev["raw"]),
                 ev["src"],
                 ev["src_event_id"],
                 ev.get("updated_src"),

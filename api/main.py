@@ -230,6 +230,43 @@ def rows_to_json(rows: Iterable[Dict[str, Any]], utc_offset: Optional[int]) -> L
     return serialized
 
 
+@app.get("/v1/alerts")
+def recent_alerts(limit: int = Query(20, ge=1, le=200)) -> List[Dict[str, Any]]:
+    with get_pool().getconn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT af.v1_id, af.threshold, af.fired_at,
+                       ec.time_utc, ec.latitude, ec.longitude, ec.best_mag, ec.best_mag_type,
+                       ec.best_depth_km, ec.place, ec.canonical_src_event_id
+                FROM alerts_fired af
+                JOIN earthquake_clusters_v1 ec ON ec.v1_id = af.v1_id
+                ORDER BY af.fired_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            rows = cur.fetchall()
+    alerts: List[Dict[str, Any]] = []
+    for row in rows:
+        alerts.append(
+            {
+                "v1_id": row["v1_id"],
+                "threshold": float(row["threshold"]),
+                "fired_at": isoformat_z(row.get("fired_at")),
+                "time_utc": isoformat_z(row.get("time_utc")),
+                "latitude": row.get("latitude"),
+                "longitude": row.get("longitude"),
+                "best_mag": row.get("best_mag"),
+                "best_mag_type": row.get("best_mag_type"),
+                "best_depth_km": row.get("best_depth_km"),
+                "place": row.get("place"),
+                "canonical_src_event_id": row.get("canonical_src_event_id"),
+            }
+        )
+    return alerts
+
+
 def rows_to_csv(rows: Iterable[Dict[str, Any]], utc_offset: Optional[int]) -> StreamingResponse:
     import csv
     import io
