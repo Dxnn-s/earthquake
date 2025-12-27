@@ -11,8 +11,98 @@
   </head>
   <body>
     <header class="app-header">
-      <h1>USGS Earthquake Data Explorer</h1>
-      <p>Automatically updated with the latest data from the USGS.</p>
+      <div class="header-content">
+        <div>
+          <h1>USGS Earthquake Data Explorer</h1>
+          <p>Automatically updated with the latest data from the USGS.</p>
+        </div>
+        <div class="dev-tools-toggle">
+          <button id="devToolsBtn" class="dev-tools-btn">Developer Tools</button>
+        </div>
+      </div>
+      <div id="devToolsAuth" class="dev-tools-auth" style="display: none;">
+        <input type="password" id="devToolsPassword" placeholder="Enter passcode" />
+        <button id="devToolsSubmit">Unlock</button>
+      </div>
+      <div id="devToolsPanel" class="dev-tools-panel" style="display: none;">
+        <div class="dev-tools-header">
+          <h3>API Testing Interface</h3>
+          <button id="devToolsClose" class="close-btn">×</button>
+        </div>
+        <div class="dev-tools-content">
+          <div class="test-section">
+            <label>API Endpoint:</label>
+            <select id="apiEndpoint">
+              <option value="auto">Auto-detect</option>
+              <option value="vercel">Vercel (/api/earthquakes)</option>
+              <option value="local">Local (http://localhost:8000/v1/earthquakes)</option>
+            </select>
+            <span id="apiStatus" class="api-status">●</span>
+          </div>
+          
+          <div class="test-section">
+            <h4>Quick Tests</h4>
+            <div class="test-buttons">
+              <button class="test-btn" data-test="basic">Basic Query</button>
+              <button class="test-btn" data-test="geojson">GeoJSON Format</button>
+              <button class="test-btn" data-test="magnitude">Filter by Magnitude (≥5)</button>
+              <button class="test-btn" data-test="location">Near Tokyo (500km)</button>
+              <button class="test-btn" data-test="timerange">Last 24 Hours</button>
+            </div>
+          </div>
+          
+          <div class="test-section">
+            <h4>Custom Query</h4>
+            <div class="query-form">
+              <div class="form-row">
+                <label>Min Magnitude:</label>
+                <input type="number" id="customMinMag" step="0.1" />
+              </div>
+              <div class="form-row">
+                <label>Max Magnitude:</label>
+                <input type="number" id="customMaxMag" step="0.1" />
+              </div>
+              <div class="form-row">
+                <label>Latitude:</label>
+                <input type="number" id="customLat" step="0.0001" />
+              </div>
+              <div class="form-row">
+                <label>Longitude:</label>
+                <input type="number" id="customLon" step="0.0001" />
+              </div>
+              <div class="form-row">
+                <label>Radius (km):</label>
+                <input type="number" id="customRadius" step="1" />
+              </div>
+              <div class="form-row">
+                <label>Start Time (ISO):</label>
+                <input type="text" id="customStart" placeholder="2024-01-01T00:00:00Z" />
+              </div>
+              <div class="form-row">
+                <label>End Time (ISO):</label>
+                <input type="text" id="customEnd" placeholder="2024-01-02T00:00:00Z" />
+              </div>
+              <div class="form-row">
+                <label>Limit:</label>
+                <input type="number" id="customLimit" value="200" min="1" max="2000" />
+              </div>
+              <div class="form-row">
+                <label>Format:</label>
+                <select id="customFormat">
+                  <option value="json">JSON</option>
+                  <option value="geojson" selected>GeoJSON</option>
+                </select>
+              </div>
+              <button id="customQueryBtn" class="test-btn primary">Run Custom Query</button>
+            </div>
+          </div>
+          
+          <div class="test-section">
+            <h4>Results</h4>
+            <div id="testResults" class="test-results"></div>
+          </div>
+        </div>
+      </div>
     </header>
 
     <section class="controls">

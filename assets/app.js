@@ -1,14 +1,24 @@
 /* USGS Earthquake Explorer (Static, Embeddable)
-   - Fetches CSV from USGS
+   - Fetches data from Vercel API (/api/earthquakes) with fallback to USGS CSV
    - Filters by min magnitude + region
    - Charts Magnitude or Depth over time
    - Works as full page and as /embed (iframe)
+   - Includes password-protected API testing interface
 */
 
 (function () {
   const USGS_CSV_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.csv';
   // Default time window for the x-axis (hours)
   let TIME_WINDOW_HOURS = 24;
+  
+  // API endpoint detection
+  function getApiEndpoint() {
+    const hostname = window.location.hostname;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:8000/v1/earthquakes';
+    }
+    return '/api/earthquakes';
+  }
 
   const els = {
     minMag: document.getElementById('minMag'),
@@ -38,7 +48,7 @@
     return region || 'Unknown';
   }
 
-  function parseData(csvText) {
+  function parseDataFromCSV(csvText) {
     const parsed = Papa.parse(csvText, { header: true, dynamicTyping: true });
     const rows = (parsed.data || []).filter(r => r.time && r.mag != null && r.depth != null);
     const data = rows.map(r => ({
@@ -48,6 +58,37 @@
       place: r.place,
       region: extractRegion(r.place),
     })).filter(d => !Number.isNaN(d.time.getTime()));
+    data.sort((a, b) => a.time - b.time);
+    return data;
+  }
+  
+  function parseDataFromGeoJSON(geojson) {
+    const features = geojson.features || [];
+    const data = features.map(f => {
+      const props = f.properties || {};
+      const coords = f.geometry?.coordinates || [];
+      const depth = coords[2] || null;
+      return {
+        time: new Date(props.time_utc),
+        mag: props.best_mag,
+        depth: depth,
+        place: props.place,
+        region: extractRegion(props.place),
+      };
+    }).filter(d => !Number.isNaN(d.time.getTime()) && d.mag != null && d.depth != null);
+    data.sort((a, b) => a.time - b.time);
+    return data;
+  }
+  
+  function parseDataFromJSON(json) {
+    const rows = json.data || [];
+    const data = rows.map(r => ({
+      time: new Date(r.time_utc),
+      mag: r.best_mag,
+      depth: r.best_depth_km,
+      place: r.place,
+      region: extractRegion(r.place),
+    })).filter(d => !Number.isNaN(d.time.getTime()) && d.mag != null && d.depth != null);
     data.sort((a, b) => a.time - b.time);
     return data;
   }
@@ -237,14 +278,51 @@
     }));
   }
 
+  async function loadDataFromAPI() {
+    const endpoint = getApiEndpoint();
+    const end = new Date();
+    const start = new Date(end.getTime() - 48 * 60 * 60 * 1000); // Last 48 hours
+    
+    const params = new URLSearchParams({
+      format: 'geojson',
+      start: start.toISOString(),
+      end: end.toISOString(),
+      limit: '2000',
+    });
+    
+    try {
+      const res = await fetch(`${endpoint}?${params}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return parseDataFromGeoJSON(data);
+    } catch (err) {
+      console.warn('API fetch failed, falling back to USGS CSV:', err);
+      throw err;
+    }
+  }
+  
+  async function loadDataFromCSV() {
+    const res = await fetch(USGS_CSV_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const csvText = await res.text();
+    return parseDataFromCSV(csvText);
+  }
+
   async function init() {
     try {
       if (window.EMBED_MODE) applyEmbedParams();
-      setStatus('Loading latest USGS data…');
-      const res = await fetch(USGS_CSV_URL, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const csvText = await res.text();
-      state.data = parseData(csvText);
+      setStatus('Loading latest earthquake data…');
+      
+      // Try API first, fallback to CSV
+      try {
+        state.data = await loadDataFromAPI();
+        setStatus('Loaded from database');
+      } catch (apiErr) {
+        console.log('Falling back to USGS CSV');
+        state.data = await loadDataFromCSV();
+        setStatus('Loaded from USGS (API unavailable)');
+      }
+      
       state.regions = uniqueRegions(state.data);
 
       if (els.region) {
@@ -275,6 +353,195 @@
       setStatus('Failed to load data: ' + err.message);
     }
   }
+
+  // Developer Tools / Testing Interface
+  (function initDevTools() {
+    const DEV_PASSWORD = 'passcode';
+    let isAuthenticated = false;
+    
+    const devToolsBtn = document.getElementById('devToolsBtn');
+    const devToolsAuth = document.getElementById('devToolsAuth');
+    const devToolsPanel = document.getElementById('devToolsPanel');
+    const devToolsPassword = document.getElementById('devToolsPassword');
+    const devToolsSubmit = document.getElementById('devToolsSubmit');
+    const devToolsClose = document.getElementById('devToolsClose');
+    const apiEndpoint = document.getElementById('apiEndpoint');
+    const apiStatus = document.getElementById('apiStatus');
+    const testButtons = document.querySelectorAll('.test-btn[data-test]');
+    const customQueryBtn = document.getElementById('customQueryBtn');
+    const testResults = document.getElementById('testResults');
+    
+    function getSelectedEndpoint() {
+      const selected = apiEndpoint.value;
+      if (selected === 'auto') {
+        return getApiEndpoint();
+      } else if (selected === 'vercel') {
+        return '/api/earthquakes';
+      } else {
+        return 'http://localhost:8000/v1/earthquakes';
+      }
+    }
+    
+    function updateApiStatus(connected) {
+      if (apiStatus) {
+        apiStatus.className = 'api-status ' + (connected ? 'connected' : 'disconnected');
+        apiStatus.textContent = connected ? '● Connected' : '● Disconnected';
+      }
+    }
+    
+    async function testConnection() {
+      try {
+        const endpoint = getSelectedEndpoint();
+        const res = await fetch(`${endpoint}?limit=1`, { cache: 'no-store' });
+        updateApiStatus(res.ok);
+        return res.ok;
+      } catch (err) {
+        updateApiStatus(false);
+        return false;
+      }
+    }
+    
+    function buildQuery(params) {
+      const queryParams = new URLSearchParams();
+      if (params.minmag !== undefined) queryParams.set('minmag', params.minmag);
+      if (params.maxmag !== undefined) queryParams.set('maxmag', params.maxmag);
+      if (params.lat !== undefined && params.lon !== undefined && params.radius_km !== undefined) {
+        queryParams.set('lat', params.lat);
+        queryParams.set('lon', params.lon);
+        queryParams.set('radius_km', params.radius_km);
+      }
+      if (params.start) queryParams.set('start', params.start);
+      if (params.end) queryParams.set('end', params.end);
+      if (params.limit) queryParams.set('limit', params.limit);
+      if (params.format) queryParams.set('format', params.format);
+      return queryParams.toString();
+    }
+    
+    async function runQuery(params) {
+      const endpoint = getSelectedEndpoint();
+      const queryString = buildQuery(params);
+      const url = `${endpoint}?${queryString}`;
+      
+      testResults.textContent = 'Loading...';
+      testResults.className = 'test-results';
+      
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        const data = await res.json();
+        
+        testResults.textContent = JSON.stringify(data, null, 2);
+        testResults.className = 'test-results success';
+        updateApiStatus(true);
+      } catch (err) {
+        testResults.textContent = `Error: ${err.message}\n\nURL: ${url}`;
+        testResults.className = 'test-results error';
+        updateApiStatus(false);
+      }
+    }
+    
+    const testQueries = {
+      basic: { limit: 10 },
+      geojson: { format: 'geojson', limit: 10 },
+      magnitude: { minmag: 5, format: 'geojson', limit: 50 },
+      location: { lat: 35.6762, lon: 139.6503, radius_km: 500, format: 'geojson', limit: 50 },
+      timerange: {
+        format: 'geojson',
+        limit: 100,
+        start: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+        end: new Date().toISOString(),
+      }
+    };
+    
+    if (devToolsBtn) {
+      devToolsBtn.addEventListener('click', () => {
+        if (isAuthenticated) {
+          devToolsPanel.style.display = devToolsPanel.style.display === 'none' ? 'block' : 'none';
+          if (devToolsPanel.style.display === 'block') {
+            testConnection();
+          }
+        } else {
+          devToolsAuth.style.display = 'flex';
+        }
+      });
+    }
+    
+    if (devToolsSubmit) {
+      devToolsSubmit.addEventListener('click', () => {
+        if (devToolsPassword && devToolsPassword.value === DEV_PASSWORD) {
+          isAuthenticated = true;
+          devToolsAuth.style.display = 'none';
+          devToolsPanel.style.display = 'block';
+          testConnection();
+        } else {
+          alert('Incorrect passcode');
+        }
+      });
+      
+      if (devToolsPassword) {
+        devToolsPassword.addEventListener('keypress', (e) => {
+          if (e.key === 'Enter') {
+            devToolsSubmit.click();
+          }
+        });
+      }
+    }
+    
+    if (devToolsClose) {
+      devToolsClose.addEventListener('click', () => {
+        devToolsPanel.style.display = 'none';
+      });
+    }
+    
+    if (apiEndpoint) {
+      apiEndpoint.addEventListener('change', () => {
+        testConnection();
+      });
+    }
+    
+    testButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const testType = btn.getAttribute('data-test');
+        const query = testQueries[testType];
+        if (query) {
+          runQuery(query);
+        }
+      });
+    });
+    
+    if (customQueryBtn) {
+      customQueryBtn.addEventListener('click', () => {
+        const params = {};
+        const minMag = document.getElementById('customMinMag');
+        const maxMag = document.getElementById('customMaxMag');
+        const lat = document.getElementById('customLat');
+        const lon = document.getElementById('customLon');
+        const radius = document.getElementById('customRadius');
+        const start = document.getElementById('customStart');
+        const end = document.getElementById('customEnd');
+        const limit = document.getElementById('customLimit');
+        const format = document.getElementById('customFormat');
+        
+        if (minMag && minMag.value) params.minmag = parseFloat(minMag.value);
+        if (maxMag && maxMag.value) params.maxmag = parseFloat(maxMag.value);
+        if (lat && lat.value && lon && lon.value && radius && radius.value) {
+          params.lat = parseFloat(lat.value);
+          params.lon = parseFloat(lon.value);
+          params.radius_km = parseFloat(radius.value);
+        }
+        if (start && start.value) params.start = start.value;
+        if (end && end.value) params.end = end.value;
+        if (limit && limit.value) params.limit = parseInt(limit.value);
+        if (format && format.value) params.format = format.value;
+        
+        runQuery(params);
+      });
+    }
+    
+    // Test connection on load if authenticated
+    if (isAuthenticated) {
+      setTimeout(testConnection, 1000);
+    }
+  })();
 
   init();
 })();
