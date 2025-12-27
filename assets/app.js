@@ -429,11 +429,19 @@
         const res = await fetch(url, { cache: 'no-store' });
         const data = await res.json();
         
+        if (!res.ok) {
+          // API returned an error response
+          testResults.textContent = `Error ${res.status}: ${data.error || 'Unknown error'}\n\nDetails: ${data.details || 'No details available'}\n\nURL: ${url}`;
+          testResults.className = 'test-results error';
+          updateApiStatus(false);
+          return;
+        }
+        
         testResults.textContent = JSON.stringify(data, null, 2);
         testResults.className = 'test-results success';
         updateApiStatus(true);
       } catch (err) {
-        testResults.textContent = `Error: ${err.message}\n\nURL: ${url}`;
+        testResults.textContent = `Network Error: ${err.message}\n\nURL: ${url}\n\nPossible causes:\n- DATABASE_URL not set in Vercel\n- Database connection failed\n- Network connectivity issue`;
         testResults.className = 'test-results error';
         updateApiStatus(false);
       }
@@ -541,6 +549,248 @@
     if (isAuthenticated) {
       setTimeout(testConnection, 1000);
     }
+  })();
+
+  // Alert System
+  (function initAlertSystem() {
+    const STORAGE_KEY_SETTINGS = 'earthquake_alert_settings';
+    const STORAGE_KEY_ALERTS = 'earthquake_alert_history';
+    const ALERT_CHECK_INTERVAL = 60000; // Check every minute
+    
+    let alertCheckInterval = null;
+    let lastCheckedTime = null;
+    
+    const alertEnabled = document.getElementById('alertEnabled');
+    const alertSettings = document.getElementById('alertSettings');
+    const alertThreshold = document.getElementById('alertThreshold');
+    const saveAlertSettings = document.getElementById('saveAlertSettings');
+    const alertsSection = document.getElementById('alertsSection');
+    const alertsList = document.getElementById('alertsList');
+    const clearAlerts = document.getElementById('clearAlerts');
+    
+    function getAlertSettings() {
+      const stored = localStorage.getItem(STORAGE_KEY_SETTINGS);
+      if (stored) {
+        return JSON.parse(stored);
+      }
+      return { enabled: false, threshold: 5.0 };
+    }
+    
+    function saveAlertSettingsToStorage(settings) {
+      localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+    }
+    
+    function getStoredAlerts() {
+      const stored = localStorage.getItem(STORAGE_KEY_ALERTS);
+      if (stored) {
+        return JSON.parse(stored);
+      }
+      return [];
+    }
+    
+    function saveAlertsToStorage(alerts) {
+      // Keep only last 100 alerts
+      const limited = alerts.slice(0, 100);
+      localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(limited));
+    }
+    
+    function addAlertToStorage(alert) {
+      const alerts = getStoredAlerts();
+      // Check if alert already exists (by v1_id and threshold)
+      const exists = alerts.some(a => a.v1_id === alert.v1_id && a.threshold === alert.threshold);
+      if (!exists) {
+        alerts.unshift(alert);
+        saveAlertsToStorage(alerts);
+        return true;
+      }
+      return false;
+    }
+    
+    function requestNotificationPermission() {
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+    }
+    
+    function showNotification(alert) {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const notification = new Notification('Earthquake Alert', {
+          body: `Magnitude ${alert.best_mag} earthquake detected at ${alert.place || 'Unknown location'}`,
+          icon: '/favicon.ico',
+          tag: `alert-${alert.v1_id}`,
+          requireInteraction: true,
+        });
+        
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+        };
+      }
+    }
+    
+    function getAlertsEndpoint() {
+      const hostname = window.location.hostname;
+      if (hostname === 'localhost' || hostname === '127.0.0.1') {
+        return 'http://localhost:8000/v1/alerts';
+      }
+      return '/api/alerts';
+    }
+    
+    async function checkForNewAlerts() {
+      const settings = getAlertSettings();
+      if (!settings.enabled) return;
+      
+      try {
+        const endpoint = getAlertsEndpoint();
+        const params = new URLSearchParams({
+          limit: '50',
+          threshold: settings.threshold.toString(),
+        });
+        
+        const res = await fetch(`${endpoint}?${params}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        
+        const alerts = await res.json();
+        const storedAlerts = getStoredAlerts();
+        const storedIds = new Set(storedAlerts.map(a => `${a.v1_id}-${a.threshold}`));
+        
+        // Find new alerts
+        const newAlerts = alerts.filter(alert => {
+          const id = `${alert.v1_id}-${alert.threshold}`;
+          return !storedIds.has(id);
+        });
+        
+        // Add new alerts and show notifications
+        newAlerts.forEach(alert => {
+          if (addAlertToStorage(alert)) {
+            showNotification(alert);
+          }
+        });
+        
+        // Update display
+        displayAlerts();
+      } catch (err) {
+        console.error('Failed to check for alerts:', err);
+      }
+    }
+    
+    function displayAlerts() {
+      const alerts = getStoredAlerts();
+      const settings = getAlertSettings();
+      
+      if (alerts.length === 0 || !settings.enabled) {
+        alertsSection.style.display = 'none';
+        return;
+      }
+      
+      alertsSection.style.display = 'block';
+      alertsList.innerHTML = '';
+      
+      alerts.forEach(alert => {
+        const div = document.createElement('div');
+        div.className = 'alert-item';
+        const time = new Date(alert.fired_at || alert.time_utc);
+        div.innerHTML = `
+          <div class="alert-header">
+            <span class="alert-magnitude">M ${alert.best_mag || '?'}</span>
+            <span class="alert-time">${time.toLocaleString()}</span>
+          </div>
+          <div class="alert-place">${alert.place || 'Unknown location'}</div>
+          <div class="alert-details">
+            Depth: ${alert.best_depth_km || '?'} km • 
+            Threshold: ${alert.threshold}
+          </div>
+        `;
+        alertsList.appendChild(div);
+      });
+    }
+    
+    function loadSettings() {
+      const settings = getAlertSettings();
+      if (alertEnabled) {
+        alertEnabled.checked = settings.enabled;
+        alertSettings.style.display = settings.enabled ? 'block' : 'none';
+      }
+      if (alertThreshold) {
+        alertThreshold.value = settings.threshold;
+      }
+      displayAlerts();
+    }
+    
+    function startAlertChecking() {
+      if (alertCheckInterval) {
+        clearInterval(alertCheckInterval);
+      }
+      const settings = getAlertSettings();
+      if (settings.enabled) {
+        // Check immediately
+        checkForNewAlerts();
+        // Then check periodically
+        alertCheckInterval = setInterval(checkForNewAlerts, ALERT_CHECK_INTERVAL);
+      }
+    }
+    
+    function stopAlertChecking() {
+      if (alertCheckInterval) {
+        clearInterval(alertCheckInterval);
+        alertCheckInterval = null;
+      }
+    }
+    
+    // Initialize
+    if (alertEnabled) {
+      loadSettings();
+      requestNotificationPermission();
+      
+      alertEnabled.addEventListener('change', (e) => {
+        const settings = getAlertSettings();
+        settings.enabled = e.target.checked;
+        saveAlertSettingsToStorage(settings);
+        alertSettings.style.display = settings.enabled ? 'block' : 'none';
+        if (settings.enabled) {
+          requestNotificationPermission();
+          startAlertChecking();
+        } else {
+          stopAlertChecking();
+        }
+        displayAlerts();
+      });
+    }
+    
+    if (saveAlertSettings) {
+      saveAlertSettings.addEventListener('click', () => {
+        const settings = getAlertSettings();
+        settings.threshold = parseFloat(alertThreshold.value) || 5.0;
+        saveAlertSettingsToStorage(settings);
+        alert('Alert settings saved!');
+        startAlertChecking();
+      });
+    }
+    
+    if (clearAlerts) {
+      clearAlerts.addEventListener('click', () => {
+        if (confirm('Clear all alert history?')) {
+          localStorage.removeItem(STORAGE_KEY_ALERTS);
+          displayAlerts();
+        }
+      });
+    }
+    
+    // Start checking if alerts are enabled
+    const settings = getAlertSettings();
+    if (settings.enabled) {
+      startAlertChecking();
+    }
+    
+    // Also check when page becomes visible (user returns to tab)
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        const settings = getAlertSettings();
+        if (settings.enabled) {
+          checkForNewAlerts();
+        }
+      }
+    });
   })();
 
   init();

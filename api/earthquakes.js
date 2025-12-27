@@ -107,7 +107,14 @@ module.exports = async (req, res) => {
       client.release();
     }
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: "Database query failed" });
+    console.error("Database query error:", err);
+    // Return more detailed error in development, generic in production
+    const errorMessage = process.env.NODE_ENV === 'development' 
+      ? `Database query failed: ${err.message}` 
+      : "Database query failed";
+    return res.status(500).json({ 
+      error: errorMessage,
+      details: process.env.NODE_ENV === 'development' ? err.stack : undefined
+    });
   }
 };
