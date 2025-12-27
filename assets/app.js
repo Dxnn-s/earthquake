@@ -391,6 +391,23 @@
     
     async function testConnection() {
       try {
+        // Try health endpoint first (if available)
+        const healthEndpoint = getSelectedEndpoint().replace('/api/earthquakes', '/api/health').replace('/v1/earthquakes', '/api/health');
+        try {
+          const healthRes = await fetch(healthEndpoint, { cache: 'no-store' });
+          if (healthRes.ok) {
+            const health = await healthRes.json();
+            updateApiStatus(health.database?.connected || false);
+            if (!health.database?.connected && health.database?.error) {
+              console.warn('Health check:', health.database.error, health.troubleshooting);
+            }
+            return health.database?.connected || false;
+          }
+        } catch (healthErr) {
+          // Health endpoint not available, fall back to regular endpoint test
+        }
+        
+        // Fallback: test with a simple query
         const endpoint = getSelectedEndpoint();
         const res = await fetch(`${endpoint}?limit=1`, { cache: 'no-store' });
         updateApiStatus(res.ok);
@@ -431,7 +448,20 @@
         
         if (!res.ok) {
           // API returned an error response
-          testResults.textContent = `Error ${res.status}: ${data.error || 'Unknown error'}\n\nDetails: ${data.details || 'No details available'}\n\nURL: ${url}`;
+          const errorType = data.errorType || 'unknown';
+          const troubleshooting = data.troubleshooting || 'Check Vercel function logs for details.';
+          const errorMsg = data.error || 'Unknown error';
+          const errorDetails = data.message || 'No additional details available';
+          
+          let errorText = `Error ${res.status}: ${errorMsg}\n\n`;
+          errorText += `Error Type: ${errorType}\n\n`;
+          errorText += `Troubleshooting:\n${troubleshooting}\n\n`;
+          if (errorDetails !== 'No additional details available') {
+            errorText += `Details: ${errorDetails}\n\n`;
+          }
+          errorText += `URL: ${url}`;
+          
+          testResults.textContent = errorText;
           testResults.className = 'test-results error';
           updateApiStatus(false);
           return;

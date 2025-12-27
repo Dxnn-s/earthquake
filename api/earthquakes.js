@@ -108,13 +108,50 @@ module.exports = async (req, res) => {
     }
   } catch (err) {
     console.error("Database query error:", err);
-    // Return more detailed error in development, generic in production
-    const errorMessage = process.env.NODE_ENV === 'development' 
-      ? `Database query failed: ${err.message}` 
-      : "Database query failed";
+    
+    // Categorize error and provide actionable messages
+    let errorType = 'unknown';
+    let errorMessage = 'Database query failed';
+    let troubleshooting = '';
+    
+    const errMsg = err.message?.toLowerCase() || '';
+    const errCode = err.code || '';
+    
+    if (errMsg.includes('connection') || errMsg.includes('connect') || errCode === 'ECONNREFUSED' || errCode === 'ETIMEDOUT') {
+      errorType = 'connection';
+      errorMessage = 'Database connection failed';
+      troubleshooting = 'Check that DATABASE_URL is set correctly in Vercel environment variables. Verify the database is accessible and the connection string uses the pooled port (6543 for Supabase).';
+    } else if (errMsg.includes('authentication') || errMsg.includes('password') || errCode === '28P01') {
+      errorType = 'authentication';
+      errorMessage = 'Database authentication failed';
+      troubleshooting = 'Check that DATABASE_URL contains correct credentials. Verify username and password in your Supabase connection string.';
+    } else if (errMsg.includes('does not exist') || errMsg.includes('relation') || errCode === '42P01') {
+      errorType = 'schema';
+      errorMessage = 'Database table not found';
+      troubleshooting = 'The earthquake_clusters_v1 table may not exist. Run db/schema.sql in your Supabase SQL editor to create the required tables.';
+    } else if (errMsg.includes('permission') || errCode === '42501') {
+      errorType = 'permission';
+      errorMessage = 'Database permission denied';
+      troubleshooting = 'Check that the database user has SELECT permissions on the earthquake_clusters_v1 table.';
+    } else if (errMsg.includes('extension') || errMsg.includes('postgis')) {
+      errorType = 'extension';
+      errorMessage = 'PostGIS extension not found';
+      troubleshooting = 'Enable the PostGIS extension in your Supabase database: Go to Database → Extensions → Enable PostGIS.';
+    } else {
+      errorType = 'query';
+      errorMessage = 'Database query failed';
+      troubleshooting = 'Check Vercel function logs for detailed error information. Verify the database schema matches the expected structure.';
+    }
+    
+    // Return safe error details (no sensitive info)
     return res.status(500).json({ 
       error: errorMessage,
-      details: process.env.NODE_ENV === 'development' ? err.stack : undefined
+      errorType: errorType,
+      troubleshooting: troubleshooting,
+      // Only include message in development or if it's a safe error type
+      message: (process.env.NODE_ENV === 'development' || ['schema', 'extension', 'permission'].includes(errorType)) 
+        ? err.message 
+        : undefined
     });
   }
 };
