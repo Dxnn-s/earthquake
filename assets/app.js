@@ -66,16 +66,24 @@
     const features = geojson.features || [];
     const data = features.map(f => {
       const props = f.properties || {};
-      const coords = f.geometry?.coordinates || [];
-      const depth = coords[2] || null;
+      // Use best_depth_km from properties, not from coordinates
+      // Coordinates are [longitude, latitude] - depth is in properties
+      const depth = props.best_depth_km != null ? Number(props.best_depth_km) : null;
       return {
         time: new Date(props.time_utc),
-        mag: props.best_mag,
+        mag: props.best_mag != null ? Number(props.best_mag) : null,
         depth: depth,
         place: props.place,
         region: extractRegion(props.place),
       };
-    }).filter(d => !Number.isNaN(d.time.getTime()) && d.mag != null && d.depth != null);
+    }).filter(d => {
+      // Filter: must have valid time, magnitude, and depth
+      return !Number.isNaN(d.time.getTime()) && 
+             d.mag != null && 
+             d.depth != null &&
+             Number.isFinite(d.mag) &&
+             Number.isFinite(d.depth);
+    });
     data.sort((a, b) => a.time - b.time);
     return data;
   }
@@ -84,11 +92,18 @@
     const rows = json.data || [];
     const data = rows.map(r => ({
       time: new Date(r.time_utc),
-      mag: r.best_mag,
-      depth: r.best_depth_km,
+      mag: r.best_mag != null ? Number(r.best_mag) : null,
+      depth: r.best_depth_km != null ? Number(r.best_depth_km) : null,
       place: r.place,
       region: extractRegion(r.place),
-    })).filter(d => !Number.isNaN(d.time.getTime()) && d.mag != null && d.depth != null);
+    })).filter(d => {
+      // Filter: must have valid time, magnitude, and depth
+      return !Number.isNaN(d.time.getTime()) && 
+             d.mag != null && 
+             d.depth != null &&
+             Number.isFinite(d.mag) &&
+             Number.isFinite(d.depth);
+    });
     data.sort((a, b) => a.time - b.time);
     return data;
   }
