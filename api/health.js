@@ -8,23 +8,25 @@ function getPool() {
   if (!pool) {
     let connectionString = process.env.DATABASE_URL;
     
-    // For Supabase connections, ensure sslmode=require is in the connection string
-    if (connectionString && (connectionString.includes('supabase.co') || connectionString.includes('supabase.com'))) {
-      if (!connectionString.includes('sslmode=')) {
-        connectionString += (connectionString.includes('?') ? '&' : '?') + 'sslmode=require';
-      }
+    // Remove sslmode parameter from connection string if present
+    // We'll handle SSL entirely through Pool's ssl option to avoid conflicts
+    if (connectionString) {
+      // Remove sslmode=require or sslmode=prefer from connection string
+      connectionString = connectionString.replace(/[?&]sslmode=[^&]*/g, '');
+      // Clean up any trailing ? or & after removal
+      connectionString = connectionString.replace(/[?&]$/, '');
     }
     
-    // For Supabase, use proper SSL configuration
-    // Supabase uses valid SSL certificates, but Node.js may have issues with the certificate chain
-    // Setting rejectUnauthorized: false allows the connection while still using SSL
+    // For Supabase, always use SSL via Pool configuration
+    // Setting rejectUnauthorized: false allows connection while still using SSL
+    // This handles certificate chain validation issues with Supabase
     const sslConfig = { 
-      rejectUnauthorized: false // This allows SSL connection without strict certificate validation
+      rejectUnauthorized: false // Allows SSL connection without strict certificate validation
     };
     
     pool = new Pool({
       connectionString: connectionString,
-      ssl: sslConfig,
+      ssl: sslConfig, // Always use SSL for Supabase connections
       max: 1,
     });
   }
