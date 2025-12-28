@@ -100,6 +100,9 @@
           <div class="test-section">
             <h4>Results</h4>
             <div id="testResults" class="test-results"></div>
+            <div id="queryChartContainer" style="display: none; margin-top: 16px;">
+              <canvas id="queryChart" height="200"></canvas>
+            </div>
           </div>
         </div>
       </div>
@@ -141,7 +144,10 @@
     <section id="alertsSection" class="alerts-section" style="display: none;">
       <div class="alerts-header">
         <h3>Earthquake Alerts</h3>
-        <button id="clearAlerts" class="btn-small">Clear History</button>
+        <div style="display: flex; gap: 8px;">
+          <button id="refreshAlerts" class="btn-small">Refresh from DB</button>
+          <button id="clearAlerts" class="btn-small">Clear History</button>
+        </div>
       </div>
       <div id="alertsList" class="alerts-list"></div>
     </section>

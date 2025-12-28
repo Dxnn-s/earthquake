@@ -449,6 +449,135 @@
       return queryParams.toString();
     }
     
+    let queryChart = null;
+    
+    function renderQueryChart(data) {
+      const chartContainer = document.getElementById('queryChartContainer');
+      const chartCanvas = document.getElementById('queryChart');
+      
+      if (!chartContainer || !chartCanvas) return;
+      
+      // Extract features from GeoJSON or data array
+      const features = data.features || (data.data || []);
+      if (features.length === 0) {
+        chartContainer.style.display = 'none';
+        return;
+      }
+      
+      // Parse data for chart
+      const chartData = features.map(f => {
+        const props = f.properties || f;
+        return {
+          time: new Date(props.time_utc || props.time),
+          mag: props.best_mag || props.mag,
+          depth: props.best_depth_km || props.depth_km || props.depth,
+        };
+      }).filter(d => d.time && !isNaN(d.time.getTime()) && d.mag != null);
+      
+      if (chartData.length === 0) {
+        chartContainer.style.display = 'none';
+        return;
+      }
+      
+      chartContainer.style.display = 'block';
+      
+      // Destroy existing chart if any
+      if (queryChart) {
+        queryChart.destroy();
+      }
+      
+      // Sort by time
+      chartData.sort((a, b) => a.time - b.time);
+      
+      // Create chart
+      const ctx = chartCanvas.getContext('2d');
+      queryChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: 'Magnitude',
+              data: chartData.map(d => ({ x: d.time, y: d.mag })),
+              borderColor: 'rgba(78,161,255,1)',
+              backgroundColor: 'rgba(78,161,255,0.1)',
+              yAxisID: 'y',
+              tension: 0.1,
+            },
+            {
+              label: 'Depth (km)',
+              data: chartData.map(d => ({ x: d.time, y: d.depth })),
+              borderColor: 'rgba(255,140,0,1)',
+              backgroundColor: 'rgba(255,140,0,0.1)',
+              yAxisID: 'y1',
+              tension: 0.1,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
+          scales: {
+            x: {
+              type: 'time',
+              time: {
+                unit: 'hour',
+                tooltipFormat: 'PP HH:mm',
+              },
+              ticks: {
+                color: '#f6f8ff',
+              },
+              grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            },
+            y: {
+              type: 'linear',
+              display: true,
+              position: 'left',
+              title: {
+                display: true,
+                text: 'Magnitude',
+                color: '#4ea1ff',
+              },
+              ticks: { color: '#4ea1ff' },
+              grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            },
+            y1: {
+              type: 'linear',
+              display: true,
+              position: 'right',
+              title: {
+                display: true,
+                text: 'Depth (km)',
+                color: '#ff8c00',
+              },
+              ticks: { color: '#ff8c00' },
+              grid: {
+                drawOnChartArea: false,
+              },
+            },
+          },
+          plugins: {
+            legend: {
+              display: true,
+              labels: {
+                color: '#f6f8ff',
+              },
+            },
+            tooltip: {
+              backgroundColor: 'rgba(12, 18, 34, 0.95)',
+              borderColor: '#4ea1ff',
+              borderWidth: 1,
+              titleColor: '#f6f8ff',
+              bodyColor: '#f6f8ff',
+            },
+          },
+        },
+      });
+    }
+    
     async function runQuery(params) {
       const endpoint = getSelectedEndpoint();
       const queryString = buildQuery(params);
@@ -456,6 +585,8 @@
       
       testResults.textContent = 'Loading...';
       testResults.className = 'test-results';
+      const chartContainer = document.getElementById('queryChartContainer');
+      if (chartContainer) chartContainer.style.display = 'none';
       
       try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -485,10 +616,14 @@
         testResults.textContent = JSON.stringify(data, null, 2);
         testResults.className = 'test-results success';
         updateApiStatus(true);
+        
+        // Render chart if data is available
+        renderQueryChart(data);
       } catch (err) {
         testResults.textContent = `Network Error: ${err.message}\n\nURL: ${url}\n\nPossible causes:\n- DATABASE_URL not set in Vercel\n- Database connection failed\n- Network connectivity issue`;
         testResults.className = 'test-results error';
         updateApiStatus(false);
+        if (chartContainer) chartContainer.style.display = 'none';
       }
     }
     
@@ -719,22 +854,64 @@
       }
     }
     
-    function displayAlerts() {
-      const alerts = getStoredAlerts();
+    async function loadDatabaseAlerts() {
+      try {
+        const endpoint = getAlertsEndpoint();
+        const res = await fetch(`${endpoint}?limit=100`, { cache: 'no-store' });
+        if (res.ok) {
+          const dbAlerts = await res.json();
+          // Merge with local alerts, prioritizing database alerts
+          const localAlerts = getStoredAlerts();
+          const allAlerts = [...dbAlerts];
+          // Add local alerts that aren't in database
+          const dbIds = new Set(dbAlerts.map(a => `${a.v1_id}-${a.threshold}`));
+          localAlerts.forEach(alert => {
+            const id = `${alert.v1_id}-${alert.threshold}`;
+            if (!dbIds.has(id)) {
+              allAlerts.push(alert);
+            }
+          });
+          // Sort by fired_at descending
+          allAlerts.sort((a, b) => {
+            const timeA = new Date(a.fired_at || a.time_utc || 0);
+            const timeB = new Date(b.fired_at || b.time_utc || 0);
+            return timeB - timeA;
+          });
+          return allAlerts;
+        }
+      } catch (err) {
+        console.error('Failed to load database alerts:', err);
+      }
+      return getStoredAlerts();
+    }
+    
+    async function displayAlerts() {
       const settings = getAlertSettings();
       
-      if (alerts.length === 0 || !settings.enabled) {
+      // Always show alerts section if enabled, even if empty
+      if (!settings.enabled) {
         alertsSection.style.display = 'none';
         return;
       }
       
       alertsSection.style.display = 'block';
+      alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">Loading alerts...</div>';
+      
+      // Load alerts from database and local storage
+      const alerts = await loadDatabaseAlerts();
+      
+      if (alerts.length === 0) {
+        alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">No alerts yet. Alerts will appear here when earthquakes exceed your threshold.</div>';
+        return;
+      }
+      
       alertsList.innerHTML = '';
       
       alerts.forEach(alert => {
         const div = document.createElement('div');
         div.className = 'alert-item';
         const time = new Date(alert.fired_at || alert.time_utc);
+        const source = alert.fired_at ? 'Database' : 'Local';
         div.innerHTML = `
           <div class="alert-header">
             <span class="alert-magnitude">M ${alert.best_mag || '?'}</span>
@@ -743,7 +920,8 @@
           <div class="alert-place">${alert.place || 'Unknown location'}</div>
           <div class="alert-details">
             Depth: ${alert.best_depth_km || '?'} km • 
-            Threshold: ${alert.threshold}
+            Threshold: ${alert.threshold} • 
+            Source: ${source}
           </div>
         `;
         alertsList.appendChild(div);
@@ -809,6 +987,13 @@
         saveAlertSettingsToStorage(settings);
         alert('Alert settings saved!');
         startAlertChecking();
+      });
+    }
+    
+    const refreshAlerts = document.getElementById('refreshAlerts');
+    if (refreshAlerts) {
+      refreshAlerts.addEventListener('click', () => {
+        displayAlerts();
       });
     }
     
