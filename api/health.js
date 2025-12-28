@@ -6,9 +6,25 @@ const { Pool } = require("pg");
 let pool;
 function getPool() {
   if (!pool) {
+    let connectionString = process.env.DATABASE_URL;
+    
+    // For Supabase connections, ensure sslmode=require is in the connection string
+    if (connectionString && (connectionString.includes('supabase.co') || connectionString.includes('supabase.com'))) {
+      if (!connectionString.includes('sslmode=')) {
+        connectionString += (connectionString.includes('?') ? '&' : '?') + 'sslmode=require';
+      }
+    }
+    
+    // For Supabase, use proper SSL configuration
+    // Supabase uses valid SSL certificates, but Node.js may have issues with the certificate chain
+    // Setting rejectUnauthorized: false allows the connection while still using SSL
+    const sslConfig = { 
+      rejectUnauthorized: false // This allows SSL connection without strict certificate validation
+    };
+    
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      connectionString: connectionString,
+      ssl: sslConfig,
       max: 1,
     });
   }
@@ -92,6 +108,9 @@ module.exports = async (req, res) => {
     } else if (errMsg.includes('authentication') || errMsg.includes('password') || errCode === '28P01') {
       health.database.errorType = 'authentication';
       health.troubleshooting = 'Verify database credentials in DATABASE_URL';
+    } else if (errMsg.includes('certificate') || errMsg.includes('ssl') || errCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE') {
+      health.database.errorType = 'ssl';
+      health.troubleshooting = 'SSL certificate issue. Ensure DATABASE_URL includes ?sslmode=require. For Supabase, use the pooled connection string (port 6543) which handles SSL properly.';
     } else {
       health.database.errorType = 'unknown';
       health.troubleshooting = 'Check Vercel function logs for details';
