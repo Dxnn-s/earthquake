@@ -27,6 +27,23 @@
     chartCanvas: document.getElementById('chart'),
     status: document.getElementById('status'),
   };
+  
+  const quickEls = {
+    section: document.getElementById('quickQueries'),
+    presets: document.getElementById('quickPresetButtons'),
+    status: document.getElementById('quickQueryStatus'),
+    actions: document.getElementById('quickActions'),
+    summary: document.getElementById('quickSummary'),
+    exportJson: document.getElementById('quickExportJson'),
+    exportCsv: document.getElementById('quickExportCsv'),
+    exportXlsx: document.getElementById('quickExportXlsx'),
+    apiLink: document.getElementById('quickApiLink'),
+    chartContainer: document.getElementById('quickChartContainer'),
+    chartCanvas: document.getElementById('quickChart'),
+    tableContainer: document.getElementById('quickTableContainer'),
+    tableBody: document.getElementById('quickTableBody'),
+    previewNote: document.getElementById('quickPreviewNote'),
+  };
 
   const state = {
     data: [],
@@ -35,6 +52,14 @@
     region: 'All',
     chartType: 'mag',
     chart: null,
+  };
+  
+  const quickState = {
+    rows: [],
+    chart: null,
+    lastUrl: '',
+    preset: null,
+    limit: null,
   };
 
   function setStatus(msg) {
@@ -128,6 +153,417 @@
       month: 'short', day: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hour12: false,
     });
+  }
+  
+  const QUICK_PRESETS = [
+    {
+      id: 'latest24',
+      label: 'Last 24 Hours',
+      detail: 'Worldwide, cap 300',
+      buildParams: () => {
+        const end = new Date();
+        const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
+        return { start: start.toISOString(), end: end.toISOString(), limit: '300', format: 'geojson' };
+      }
+    },
+    {
+      id: 'mag5',
+      label: 'M≥5 (48h)',
+      detail: 'Worldwide strong quakes',
+      buildParams: () => {
+        const end = new Date();
+        const start = new Date(end.getTime() - 48 * 60 * 60 * 1000);
+        return { start: start.toISOString(), end: end.toISOString(), minmag: '5', limit: '500', format: 'geojson' };
+      }
+    },
+    {
+      id: 'northAmerica',
+      label: 'North America (72h)',
+      detail: '3,500 km radius',
+      buildParams: () => {
+        const end = new Date();
+        const start = new Date(end.getTime() - 72 * 60 * 60 * 1000);
+        return {
+          start: start.toISOString(),
+          end: end.toISOString(),
+          lat: '39.0',
+          lon: '-98.0',
+          radius_km: '3500',
+          limit: '500',
+          format: 'geojson'
+        };
+      }
+    },
+    {
+      id: 'apac',
+      label: 'Asia-Pacific (7d)',
+      detail: 'Within 5,000 km of Tokyo',
+      buildParams: () => {
+        const end = new Date();
+        const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
+        return {
+          start: start.toISOString(),
+          end: end.toISOString(),
+          lat: '35.6762',
+          lon: '139.6503',
+          radius_km: '5000',
+          limit: '600',
+          format: 'geojson'
+        };
+      }
+    },
+    {
+      id: 'nearMe',
+      label: 'Near Me (500 km)',
+      detail: 'Needs location, last 48h',
+      requiresGeo: true,
+      buildParams: (coords) => {
+        if (!coords) return null;
+        const end = new Date();
+        const start = new Date(end.getTime() - 48 * 60 * 60 * 1000);
+        return {
+          start: start.toISOString(),
+          end: end.toISOString(),
+          lat: coords.latitude.toFixed(4),
+          lon: coords.longitude.toFixed(4),
+          radius_km: '500',
+          limit: '400',
+          format: 'geojson'
+        };
+      }
+    }
+  ];
+  
+  function setQuickStatus(msg, isError) {
+    if (!quickEls.status) return;
+    quickEls.status.textContent = msg || '';
+    quickEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+  
+  function normalizeApiRows(data) {
+    let features = [];
+    if (Array.isArray(data?.features)) {
+      features = data.features;
+    } else if (Array.isArray(data?.data)) {
+      // Map JSON array to a feature-like shape to reuse parsing
+      features = data.data.map(row => ({
+        properties: row,
+        geometry: row.longitude != null && row.latitude != null
+          ? { coordinates: [row.longitude, row.latitude] }
+          : null,
+      }));
+    }
+    
+    const rows = features.map(f => {
+      const props = f.properties || {};
+      const coords = (f.geometry && Array.isArray(f.geometry.coordinates)) ? f.geometry.coordinates : [];
+      const timeVal = props.time_utc || props.time;
+      const t = timeVal ? new Date(timeVal) : null;
+      const magVal = props.best_mag != null ? props.best_mag : props.mag;
+      const depthVal = props.best_depth_km != null ? props.best_depth_km : (props.depth_km != null ? props.depth_km : props.depth);
+      if (!t || Number.isNaN(t.getTime())) return null;
+      if (magVal == null || !Number.isFinite(Number(magVal))) return null;
+      if (depthVal == null || !Number.isFinite(Number(depthVal))) return null;
+      return {
+        time: t,
+        time_iso: t.toISOString(),
+        mag: Number(magVal),
+        depth: Number(depthVal),
+        place: props.place || 'Unknown location',
+        latitude: typeof coords[1] === 'number' ? coords[1] : null,
+        longitude: typeof coords[0] === 'number' ? coords[0] : null,
+        v1_id: props.v1_id || props.id || props.src_event_id || null,
+      };
+    }).filter(Boolean);
+    
+    rows.sort((a, b) => a.time - b.time);
+    return rows;
+  }
+  
+  function renderQuickChart(rows) {
+    if (!quickEls.chartCanvas || !quickEls.chartContainer) return;
+    if (!rows || rows.length === 0) {
+      quickEls.chartContainer.style.display = 'none';
+      if (quickState.chart) {
+        quickState.chart.destroy();
+        quickState.chart = null;
+      }
+      return;
+    }
+    
+    quickEls.chartContainer.style.display = 'block';
+    const ctx = quickEls.chartCanvas.getContext('2d');
+    if (quickState.chart) {
+      quickState.chart.destroy();
+    }
+    
+    quickState.chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        datasets: [
+          {
+            label: 'Magnitude',
+            data: rows.map(r => ({ x: r.time, y: r.mag })),
+            borderColor: 'rgba(78,161,255,1)',
+            backgroundColor: 'rgba(78,161,255,0.1)',
+            yAxisID: 'y',
+            tension: 0.1,
+          },
+          {
+            label: 'Depth (km)',
+            data: rows.map(r => ({ x: r.time, y: r.depth })),
+            borderColor: 'rgba(255,140,0,1)',
+            backgroundColor: 'rgba(255,140,0,0.1)',
+            yAxisID: 'y1',
+            tension: 0.1,
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: {
+            type: 'time',
+            time: { unit: 'hour', tooltipFormat: 'PP HH:mm' },
+            ticks: { color: '#f6f8ff' },
+            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+          },
+          y: {
+            type: 'linear',
+            position: 'left',
+            title: { display: true, text: 'Magnitude', color: '#4ea1ff' },
+            ticks: { color: '#4ea1ff' },
+            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+          },
+          y1: {
+            type: 'linear',
+            position: 'right',
+            title: { display: true, text: 'Depth (km)', color: '#ff8c00' },
+            ticks: { color: '#ff8c00' },
+            grid: { drawOnChartArea: false },
+          }
+        },
+        plugins: {
+          legend: { display: true, labels: { color: '#f6f8ff' } },
+          tooltip: {
+            backgroundColor: 'rgba(12, 18, 34, 0.95)',
+            borderColor: '#4ea1ff',
+            borderWidth: 1,
+            titleColor: '#f6f8ff',
+            bodyColor: '#f6f8ff',
+          },
+        },
+      },
+    });
+  }
+  
+  function renderQuickTable(rows) {
+    if (!quickEls.tableContainer || !quickEls.tableBody || !quickEls.previewNote) return;
+    if (!rows || rows.length === 0) {
+      quickEls.tableContainer.style.display = 'none';
+      quickEls.tableBody.innerHTML = '';
+      return;
+    }
+    quickEls.tableContainer.style.display = 'block';
+    const preview = rows.slice(0, 10);
+    quickEls.tableBody.innerHTML = preview.map(r => {
+      const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '—';
+      const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '—';
+      return `<tr>
+        <td>${r.time.toISOString()}</td>
+        <td>${mag}</td>
+        <td>${depth}</td>
+        <td>${r.place}</td>
+      </tr>`;
+    }).join('');
+    const extra = rows.length > preview.length ? `Showing first ${preview.length} of ${rows.length}` : `${rows.length} total`;
+    quickEls.previewNote.textContent = extra + (quickState.limit ? ` (limit ${quickState.limit})` : '');
+  }
+  
+  function updateQuickActions(rows, url, preset, meta) {
+    if (!quickEls.actions || !quickEls.summary || !quickEls.apiLink) return;
+    if (!rows || rows.length === 0) {
+      quickEls.actions.style.display = 'none';
+      return;
+    }
+    quickEls.actions.style.display = 'flex';
+    const truncated = meta?.truncated ? ' (limit reached)' : '';
+    quickEls.summary.textContent = `${rows.length} events${truncated}${preset ? ` · ${preset.label}` : ''}`;
+    quickEls.apiLink.href = url;
+    
+    [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink].forEach(el => {
+      if (el) el.style.opacity = rows.length ? '1' : '0.5';
+    });
+  }
+  
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  
+  function exportQuickData(type) {
+    if (!quickState.rows || quickState.rows.length === 0) return;
+    const rows = quickState.rows.map(r => ({
+      time_utc: r.time_iso,
+      best_mag: r.mag,
+      best_depth_km: r.depth,
+      place: r.place,
+      latitude: r.latitude,
+      longitude: r.longitude,
+      v1_id: r.v1_id,
+    }));
+    const suffix = new Date().toISOString().replace(/[:.]/g, '-');
+    const baseName = `earthquakes_${quickState.preset?.id || 'query'}_${suffix}`;
+    
+    if (type === 'json') {
+      const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
+      downloadBlob(blob, `${baseName}.json`);
+      return;
+    }
+    
+    if (type === 'csv') {
+      const csv = Papa.unparse(rows);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      downloadBlob(blob, `${baseName}.csv`);
+      return;
+    }
+    
+    if (type === 'xlsx') {
+      if (typeof XLSX === 'undefined') {
+        setQuickStatus('Excel export unavailable; falling back to CSV.', true);
+        return exportQuickData('csv');
+      }
+      const sheet = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, sheet, 'Earthquakes');
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      downloadBlob(blob, `${baseName}.xlsx`);
+    }
+  }
+  
+  function buildQueryString(params) {
+    const queryParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, val]) => {
+      if (val === undefined || val === null || val === '') return;
+      queryParams.set(key, val);
+    });
+    return queryParams.toString();
+  }
+  
+  function getUserLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('Geolocation not supported by this browser.'));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        pos => resolve(pos.coords),
+        err => reject(new Error(err.message || 'Location permission denied.')),
+        { enableHighAccuracy: false, timeout: 7000, maximumAge: 5 * 60 * 1000 }
+      );
+    });
+  }
+  
+  async function fetchQuickData(params) {
+    const endpoint = getApiEndpoint();
+    const queryString = buildQueryString(params);
+    const url = `${endpoint}?${queryString}`;
+    const res = await fetch(url, { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok) {
+      const errMsg = data?.error || data?.message || `HTTP ${res.status}`;
+      throw new Error(errMsg);
+    }
+    const rows = normalizeApiRows(data);
+    const meta = {
+      count: Array.isArray(rows) ? rows.length : 0,
+      truncated: params.limit && rows.length >= Number(params.limit),
+    };
+    return { rows, url, meta };
+  }
+  
+  async function handleQuickPreset(preset, button) {
+    try {
+      setQuickStatus(`Running “${preset.label}”…`);
+      if (button) button.disabled = true;
+      let params = null;
+      if (preset.requiresGeo) {
+        try {
+          const coords = await getUserLocation();
+          params = preset.buildParams(coords);
+        } catch (geoErr) {
+          setQuickStatus(geoErr.message || 'Location unavailable.', true);
+          return;
+        }
+      } else {
+        params = preset.buildParams();
+      }
+      
+      if (!params) {
+        setQuickStatus('Missing query parameters for this preset.', true);
+        return;
+      }
+      
+      params.format = params.format || 'geojson';
+      params.limit = params.limit || '400';
+      quickState.limit = params.limit;
+      
+      const { rows, url, meta } = await fetchQuickData(params);
+      quickState.rows = rows;
+      quickState.lastUrl = url;
+      quickState.preset = preset;
+      
+      renderQuickChart(rows);
+      renderQuickTable(rows);
+      updateQuickActions(rows, url, preset, meta);
+      
+      const countMsg = rows.length ? `${rows.length} events loaded${meta.truncated ? ' (limit reached)' : ''}` : 'No events found';
+      setQuickStatus(countMsg, rows.length === 0);
+    } catch (err) {
+      console.error(err);
+      setQuickStatus(err.message || 'Failed to run query.', true);
+      renderQuickChart([]);
+      renderQuickTable([]);
+      updateQuickActions([], '', null, null);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+  
+  function buildQuickPresetButtons() {
+    if (!quickEls.presets) return;
+    quickEls.presets.innerHTML = '';
+    QUICK_PRESETS.forEach(preset => {
+      const btn = document.createElement('button');
+      btn.className = 'qq-btn';
+      btn.innerHTML = `<strong>${preset.label}</strong><span>${preset.detail}</span>`;
+      btn.addEventListener('click', () => handleQuickPreset(preset, btn));
+      quickEls.presets.appendChild(btn);
+    });
+  }
+  
+  function bindQuickExports() {
+    if (quickEls.exportJson) quickEls.exportJson.addEventListener('click', () => exportQuickData('json'));
+    if (quickEls.exportCsv) quickEls.exportCsv.addEventListener('click', () => exportQuickData('csv'));
+    if (quickEls.exportXlsx) quickEls.exportXlsx.addEventListener('click', () => exportQuickData('xlsx'));
+  }
+  
+  function initQuickQueries() {
+    if (!quickEls.section) return;
+    if (window.EMBED_MODE) {
+      quickEls.section.style.display = 'none';
+      return;
+    }
+    buildQuickPresetButtons();
+    bindQuickExports();
+    setQuickStatus('Select a preset to run a quick query.');
   }
 
   function buildDataset(data) {
@@ -324,6 +760,7 @@
   }
 
   async function init() {
+    initQuickQueries();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');

@@ -6,6 +6,7 @@
     <title>USGS Earthquake Data Explorer</title>
     <link rel="stylesheet" href="assets/style.css" />
     <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3"></script>
   </head>
@@ -150,6 +151,46 @@
         </div>
       </div>
       <div id="alertsList" class="alerts-list"></div>
+    </section>
+
+    <section id="quickQueries" class="quick-queries">
+      <div class="qq-header">
+        <div>
+          <h3>Quick Queries (No Code)</h3>
+          <p>One-click filters for common views with instant charts and exports.</p>
+        </div>
+        <div id="quickQueryStatus" class="qq-status"></div>
+      </div>
+      <div id="quickPresetButtons" class="qq-presets"></div>
+      <div id="quickActions" class="qq-actions" style="display: none;">
+        <div id="quickSummary" class="qq-summary"></div>
+        <div class="qq-exports">
+          <button id="quickExportJson" class="btn-ghost">Export JSON</button>
+          <button id="quickExportCsv" class="btn-ghost">Export CSV</button>
+          <button id="quickExportXlsx" class="btn-ghost">Export Excel</button>
+          <a id="quickApiLink" class="api-link" target="_blank" rel="noopener">Open API URL</a>
+        </div>
+      </div>
+      <div id="quickChartContainer" class="quick-chart" style="display: none;">
+        <canvas id="quickChart" height="220"></canvas>
+      </div>
+      <div id="quickTableContainer" class="quick-table" style="display: none;">
+        <div class="table-header">
+          <h4>Preview (first 10 rows)</h4>
+          <span id="quickPreviewNote" class="muted"></span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Mag</th>
+              <th>Depth (km)</th>
+              <th>Place</th>
+            </tr>
+          </thead>
+          <tbody id="quickTableBody"></tbody>
+        </table>
+      </div>
     </section>
 
     <main class="chart-wrap">
