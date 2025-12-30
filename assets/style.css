@@ -156,6 +156,12 @@ body {
   align-items: center;
 }
 
+.table-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .btn-ghost {
   background: transparent;
   border: 1px solid #1b2742;
@@ -170,6 +176,11 @@ body {
 .btn-ghost:hover {
   border-color: var(--accent);
   color: #e0ecff;
+}
+
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .api-link {
@@ -199,6 +210,11 @@ body {
   border: 1px solid #1b2742;
   border-radius: 10px;
   overflow: hidden;
+}
+
+.table-scroll {
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .quick-table table {

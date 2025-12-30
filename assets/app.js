@@ -9,7 +9,8 @@
 (function () {
   const USGS_CSV_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.csv';
   // Default time window for the x-axis (hours)
-  let TIME_WINDOW_HOURS = 24;
+  const DEFAULT_TIME_WINDOW_HOURS = 24;
+  let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
   
   // API endpoint detection
   function getApiEndpoint() {
@@ -34,6 +35,7 @@
     status: document.getElementById('quickQueryStatus'),
     actions: document.getElementById('quickActions'),
     summary: document.getElementById('quickSummary'),
+    clear: document.getElementById('quickClear'),
     exportJson: document.getElementById('quickExportJson'),
     exportCsv: document.getElementById('quickExportCsv'),
     exportXlsx: document.getElementById('quickExportXlsx'),
@@ -43,6 +45,8 @@
     tableContainer: document.getElementById('quickTableContainer'),
     tableBody: document.getElementById('quickTableBody'),
     previewNote: document.getElementById('quickPreviewNote'),
+    prevPage: document.getElementById('quickPrevPage'),
+    nextPage: document.getElementById('quickNextPage'),
   };
 
   const state = {
@@ -52,6 +56,9 @@
     region: 'All',
     chartType: 'mag',
     chart: null,
+    baseData: [],
+    baseSaved: false,
+    activeQueryLabel: null,
   };
   
   const quickState = {
@@ -60,6 +67,8 @@
     lastUrl: '',
     preset: null,
     limit: null,
+    page: 0,
+    pageSize: 10,
   };
 
   function setStatus(msg) {
@@ -153,6 +162,42 @@
       month: 'short', day: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hour12: false,
     });
+  }
+  
+  function cloneDataset(data) {
+    return (data || []).map(d => ({
+      ...d,
+      time: new Date(d.time),
+    }));
+  }
+  
+  function refreshRegionOptions(data) {
+    const regions = uniqueRegions(data);
+    state.regions = regions;
+    if (els.region) {
+      const current = state.region;
+      els.region.innerHTML = '';
+      regions.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r;
+        opt.textContent = r;
+        els.region.appendChild(opt);
+      });
+      if (regions.includes(current)) {
+        els.region.value = current;
+      } else {
+        state.region = 'All';
+        els.region.value = 'All';
+      }
+    }
+  }
+  
+  function setMainData(data, label) {
+    state.data = (data || []).slice().sort((a, b) => a.time - b.time);
+    refreshRegionOptions(state.data);
+    updateChart();
+    const msg = label ? `Showing ${state.data.length} events (${label})` : `Showing ${state.data.length} events`;
+    setStatus(msg);
   }
   
   const QUICK_PRESETS = [
@@ -364,10 +409,15 @@
     if (!rows || rows.length === 0) {
       quickEls.tableContainer.style.display = 'none';
       quickEls.tableBody.innerHTML = '';
+      if (quickEls.prevPage) quickEls.prevPage.disabled = true;
+      if (quickEls.nextPage) quickEls.nextPage.disabled = true;
       return;
     }
     quickEls.tableContainer.style.display = 'block';
-    const preview = rows.slice(0, 10);
+    const totalPages = Math.max(1, Math.ceil(rows.length / quickState.pageSize));
+    quickState.page = Math.min(quickState.page, totalPages - 1);
+    const startIdx = quickState.page * quickState.pageSize;
+    const preview = rows.slice(startIdx, startIdx + quickState.pageSize);
     quickEls.tableBody.innerHTML = preview.map(r => {
       const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '—';
       const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '—';
@@ -378,8 +428,11 @@
         <td>${r.place}</td>
       </tr>`;
     }).join('');
-    const extra = rows.length > preview.length ? `Showing first ${preview.length} of ${rows.length}` : `${rows.length} total`;
-    quickEls.previewNote.textContent = extra + (quickState.limit ? ` (limit ${quickState.limit})` : '');
+    const showing = `${startIdx + 1}-${Math.min(startIdx + preview.length, rows.length)}`;
+    const extra = `${showing} of ${rows.length}`;
+    quickEls.previewNote.textContent = `${extra}${quickState.limit ? ` (limit ${quickState.limit})` : ''}`;
+    if (quickEls.prevPage) quickEls.prevPage.disabled = quickState.page === 0;
+    if (quickEls.nextPage) quickEls.nextPage.disabled = quickState.page >= totalPages - 1;
   }
   
   function updateQuickActions(rows, url, preset, meta) {
@@ -393,8 +446,16 @@
     quickEls.summary.textContent = `${rows.length} events${truncated}${preset ? ` · ${preset.label}` : ''}`;
     quickEls.apiLink.href = url;
     
-    [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink].forEach(el => {
-      if (el) el.style.opacity = rows.length ? '1' : '0.5';
+    [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink, quickEls.clear].forEach(el => {
+      if (el) {
+        const disabled = !rows.length;
+        if (el.tagName === 'A') {
+          el.style.opacity = disabled ? '0.5' : '1';
+          el.style.pointerEvents = disabled ? 'none' : 'auto';
+        } else {
+          el.disabled = disabled;
+        }
+      }
     });
   }
   
@@ -489,6 +550,47 @@
     return { rows, url, meta };
   }
   
+  function applyQuickRowsToMain(rows, preset) {
+    if (!Array.isArray(rows)) return;
+    const mapped = rows.map(r => ({
+      time: new Date(r.time),
+      mag: r.mag,
+      depth: r.depth,
+      place: r.place,
+      region: extractRegion(r.place),
+    }));
+    // Expand time window to fit query range, but cap at 7 days
+    if (mapped.length > 1) {
+      const minTime = mapped[0].time.getTime();
+      const maxTime = mapped[mapped.length - 1].time.getTime();
+      const hoursSpan = (maxTime - minTime) / (1000 * 60 * 60);
+      TIME_WINDOW_HOURS = Math.min(7 * 24, Math.max(DEFAULT_TIME_WINDOW_HOURS, Math.ceil(hoursSpan + 2)));
+    }
+    state.activeQueryLabel = preset ? preset.label : null;
+    setMainData(mapped, preset ? preset.label : 'Quick query');
+  }
+  
+  function resetToBaseData() {
+    if (!state.baseSaved || !state.baseData.length) return;
+    TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
+    state.activeQueryLabel = null;
+    setMainData(cloneDataset(state.baseData), 'Live feed');
+  }
+  
+  function clearQuickResults() {
+    quickState.rows = [];
+    quickState.page = 0;
+    quickState.lastUrl = '';
+    quickState.preset = null;
+    quickState.limit = null;
+    if (quickEls.actions) quickEls.actions.style.display = 'none';
+    setQuickStatus('Cleared quick results. Showing live feed.');
+    updateQuickActions([], '', null, null);
+    renderQuickChart([]);
+    renderQuickTable([]);
+    resetToBaseData();
+  }
+  
   async function handleQuickPreset(preset, button) {
     try {
       setQuickStatus(`Running “${preset.label}”…`);
@@ -519,10 +621,12 @@
       quickState.rows = rows;
       quickState.lastUrl = url;
       quickState.preset = preset;
+      quickState.page = 0;
       
       renderQuickChart(rows);
       renderQuickTable(rows);
       updateQuickActions(rows, url, preset, meta);
+      applyQuickRowsToMain(rows, preset);
       
       const countMsg = rows.length ? `${rows.length} events loaded${meta.truncated ? ' (limit reached)' : ''}` : 'No events found';
       setQuickStatus(countMsg, rows.length === 0);
@@ -532,6 +636,7 @@
       renderQuickChart([]);
       renderQuickTable([]);
       updateQuickActions([], '', null, null);
+      setMainData(state.baseData || [], 'Live feed');
     } finally {
       if (button) button.disabled = false;
     }
@@ -553,6 +658,9 @@
     if (quickEls.exportJson) quickEls.exportJson.addEventListener('click', () => exportQuickData('json'));
     if (quickEls.exportCsv) quickEls.exportCsv.addEventListener('click', () => exportQuickData('csv'));
     if (quickEls.exportXlsx) quickEls.exportXlsx.addEventListener('click', () => exportQuickData('xlsx'));
+    if (quickEls.clear) quickEls.clear.addEventListener('click', clearQuickResults);
+    if (quickEls.prevPage) quickEls.prevPage.addEventListener('click', () => changeQuickPage(-1));
+    if (quickEls.nextPage) quickEls.nextPage.addEventListener('click', () => changeQuickPage(1));
   }
   
   function initQuickQueries() {
@@ -564,6 +672,13 @@
     buildQuickPresetButtons();
     bindQuickExports();
     setQuickStatus('Select a preset to run a quick query.');
+  }
+  
+  function changeQuickPage(delta) {
+    if (!quickState.rows.length) return;
+    const totalPages = Math.max(1, Math.ceil(quickState.rows.length / quickState.pageSize));
+    quickState.page = Math.min(Math.max(0, quickState.page + delta), totalPages - 1);
+    renderQuickTable(quickState.rows);
   }
 
   function buildDataset(data) {
@@ -682,10 +797,10 @@
     chart.options.scales.y.title.text = ds.yTitle;
 
     // Fix the x-axis window to a constant period (default 24h)
-    const now = new Date();
-    const min = new Date(now.getTime() - TIME_WINDOW_HOURS * 60 * 60 * 1000);
+    const anchorTime = filtered.length ? filtered[filtered.length - 1].time : new Date();
+    const min = new Date(anchorTime.getTime() - TIME_WINDOW_HOURS * 60 * 60 * 1000);
     chart.options.scales.x.min = min;
-    chart.options.scales.x.max = now;
+    chart.options.scales.x.max = anchorTime;
 
     // Use time-based data points
     chart.data.labels = [];
@@ -775,16 +890,11 @@
         setStatus('Loaded from USGS (API unavailable)');
       }
       
-      state.regions = uniqueRegions(state.data);
-
-      if (els.region) {
-        els.region.innerHTML = '';
-        state.regions.forEach(r => {
-          const opt = document.createElement('option');
-          opt.value = r; opt.textContent = r;
-          if (r === state.region) opt.selected = true;
-          els.region.appendChild(opt);
-        });
+      refreshRegionOptions(state.data);
+      if (!state.baseSaved) {
+        state.baseData = cloneDataset(state.data);
+        state.baseSaved = true;
+        TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
       }
 
       // Initialize minMag display if present

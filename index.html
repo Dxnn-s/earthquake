@@ -141,6 +141,11 @@
         </div>
       </div>
     </section>
+
+    <main class="chart-wrap">
+      <canvas id="chart" height="120"></canvas>
+      <div id="status" class="status"></div>
+    </main>
     
     <section id="alertsSection" class="alerts-section" style="display: none;">
       <div class="alerts-header">
@@ -165,6 +170,7 @@
       <div id="quickActions" class="qq-actions" style="display: none;">
         <div id="quickSummary" class="qq-summary"></div>
         <div class="qq-exports">
+          <button id="quickClear" class="btn-ghost">Clear Results</button>
           <button id="quickExportJson" class="btn-ghost">Export JSON</button>
           <button id="quickExportCsv" class="btn-ghost">Export CSV</button>
           <button id="quickExportXlsx" class="btn-ghost">Export Excel</button>
@@ -176,27 +182,28 @@
       </div>
       <div id="quickTableContainer" class="quick-table" style="display: none;">
         <div class="table-header">
-          <h4>Preview (first 10 rows)</h4>
-          <span id="quickPreviewNote" class="muted"></span>
+          <h4>Preview</h4>
+          <div class="table-actions">
+            <button id="quickPrevPage" class="btn-ghost" aria-label="Previous page">←</button>
+            <button id="quickNextPage" class="btn-ghost" aria-label="Next page">→</button>
+            <span id="quickPreviewNote" class="muted"></span>
+          </div>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Time (UTC)</th>
-              <th>Mag</th>
-              <th>Depth (km)</th>
-              <th>Place</th>
-            </tr>
-          </thead>
-          <tbody id="quickTableBody"></tbody>
-        </table>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Mag</th>
+                <th>Depth (km)</th>
+                <th>Place</th>
+              </tr>
+            </thead>
+            <tbody id="quickTableBody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
-
-    <main class="chart-wrap">
-      <canvas id="chart" height="120"></canvas>
-      <div id="status" class="status"></div>
-    </main>
 
     <footer class="app-footer"></footer>
 
