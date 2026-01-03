@@ -161,6 +161,12 @@ body {
   gap: 12px;
 }
 
+.qq-custom-grid #customDatesWrap,
+.qq-custom-grid #customCoordsWrap,
+.qq-custom-grid #customRadiusWrap {
+  grid-column: 1 / -1;
+}
+
 .qq-custom-grid label {
   display: block;
   font-weight: 600;

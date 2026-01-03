@@ -589,14 +589,17 @@
     const syncSlider = (inputEl, valueEl, formatter) => {
       if (!inputEl || !valueEl) return;
       const update = () => {
-        valueEl.textContent = formatter ? formatter(inputEl.value) : inputEl.value;
+        const raw = inputEl.value;
+        const num = Number(raw);
+        valueEl.textContent = formatter ? formatter(raw, num) : raw;
       };
       inputEl.addEventListener('input', update);
+      inputEl.addEventListener('change', update);
       update();
     };
     syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
-    syncSlider(customEls.minMag, customEls.minMagValue, (v) => `Min ${Number(v).toFixed(1)}`);
-    syncSlider(customEls.maxMag, customEls.maxMagValue, (v) => `Max ${Number(v).toFixed(1)}`);
+    syncSlider(customEls.minMag, customEls.minMagValue, (v, n) => `Min ${Number.isFinite(n) ? n.toFixed(1) : v}`);
+    syncSlider(customEls.maxMag, customEls.maxMagValue, (v, n) => `Max ${Number.isFinite(n) ? n.toFixed(1) : v}`);
     syncSlider(customEls.limit, customEls.limitValue, (v) => v);
     syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
 
@@ -1771,6 +1774,8 @@
       clearAlerts.addEventListener('click', () => {
         if (confirm('Clear all alert history?')) {
           localStorage.removeItem(STORAGE_KEY_ALERTS);
+          alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">Local alert history cleared. Server alerts will still appear if available.</div>';
+          if (alertsStatus) alertsStatus.textContent = 'Local history cleared';
           displayAlerts();
         }
       });
