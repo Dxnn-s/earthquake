@@ -69,9 +69,18 @@
     lookbackValue: document.getElementById('customLookbackValue'),
     minMag: document.getElementById('customMinMag'),
     minMagValue: document.getElementById('customMinMagValue'),
+    maxMag: document.getElementById('customMaxMag'),
+    maxMagValue: document.getElementById('customMaxMagValue'),
     limit: document.getElementById('customLimit'),
     limitValue: document.getElementById('customLimitValue'),
-    useLocation: document.getElementById('customUseLocation'),
+    useDates: document.getElementById('customUseDates'),
+    datesWrap: document.getElementById('customDatesWrap'),
+    start: document.getElementById('customStart'),
+    end: document.getElementById('customEnd'),
+    locationMode: document.getElementById('customLocationMode'),
+    coordsWrap: document.getElementById('customCoordsWrap'),
+    lat: document.getElementById('customLat'),
+    lon: document.getElementById('customLon'),
     radiusWrap: document.getElementById('customRadiusWrap'),
     radius: document.getElementById('customRadius'),
     radiusValue: document.getElementById('customRadiusValue'),
@@ -586,13 +595,26 @@
       update();
     };
     syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
-    syncSlider(customEls.minMag, customEls.minMagValue, (v) => Number(v).toFixed(1));
+    syncSlider(customEls.minMag, customEls.minMagValue, (v) => `Min ${Number(v).toFixed(1)}`);
+    syncSlider(customEls.maxMag, customEls.maxMagValue, (v) => `Max ${Number(v).toFixed(1)}`);
     syncSlider(customEls.limit, customEls.limitValue, (v) => v);
     syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
 
-    if (customEls.useLocation && customEls.radiusWrap) {
-      customEls.useLocation.addEventListener('change', (e) => {
-        customEls.radiusWrap.style.display = e.target.checked ? 'block' : 'none';
+    if (customEls.locationMode && customEls.radiusWrap) {
+      const toggleLocationUI = () => {
+        const mode = customEls.locationMode.value;
+        const showRadius = mode !== 'none';
+        const showCoords = mode === 'custom';
+        customEls.radiusWrap.style.display = showRadius ? 'block' : 'none';
+        if (customEls.coordsWrap) customEls.coordsWrap.style.display = showCoords ? 'block' : 'none';
+      };
+      customEls.locationMode.addEventListener('change', toggleLocationUI);
+      toggleLocationUI();
+    }
+    
+    if (customEls.useDates && customEls.datesWrap) {
+      customEls.useDates.addEventListener('change', (e) => {
+        customEls.datesWrap.style.display = e.target.checked ? 'block' : 'none';
       });
     }
 
@@ -603,26 +625,50 @@
           customEls.runBtn.disabled = true;
           const lookbackHours = parseFloat(customEls.lookback?.value || '48');
           const minMag = parseFloat(customEls.minMag?.value || '3.5');
+          const maxMag = parseFloat(customEls.maxMag?.value || '9');
           const limit = parseInt(customEls.limit?.value || '400', 10);
-          const useLocation = customEls.useLocation?.checked;
+          if (Number.isFinite(minMag) && Number.isFinite(maxMag) && minMag > maxMag) {
+            setCustomStatus('Min magnitude cannot exceed max magnitude.', true);
+            return;
+          }
+          const mode = customEls.locationMode ? customEls.locationMode.value : 'none';
           let coords = null;
-          if (useLocation) {
+          if (mode === 'geolocate') {
             try {
               coords = await getUserLocation();
             } catch (geoErr) {
               setCustomStatus(geoErr.message || 'Location unavailable.', true);
               return;
             }
+          } else if (mode === 'na') {
+            coords = { latitude: 39.0, longitude: -98.0 };
+          } else if (mode === 'apac') {
+            coords = { latitude: 35.6762, longitude: 139.6503 };
+          } else if (mode === 'custom') {
+            const latVal = parseFloat(customEls.lat?.value || '');
+            const lonVal = parseFloat(customEls.lon?.value || '');
+            if (!Number.isFinite(latVal) || !Number.isFinite(lonVal)) {
+              setCustomStatus('Enter valid lat/lon for custom coordinates.', true);
+              return;
+            }
+            coords = { latitude: latVal, longitude: lonVal };
           }
           const end = new Date();
           const start = new Date(end.getTime() - lookbackHours * 60 * 60 * 1000);
           const params = {
             start: start.toISOString(),
             end: end.toISOString(),
-            minmag: minMag.toString(),
+            minmag: Number.isFinite(minMag) ? minMag.toString() : undefined,
+            maxmag: Number.isFinite(maxMag) ? maxMag.toString() : undefined,
             limit: limit.toString(),
             format: 'geojson',
           };
+          if (customEls.useDates?.checked) {
+            const startVal = customEls.start?.value;
+            const endVal = customEls.end?.value;
+            if (startVal) params.start = new Date(startVal).toISOString();
+            if (endVal) params.end = new Date(endVal).toISOString();
+          }
           if (coords) {
             params.lat = coords.latitude.toFixed(4);
             params.lon = coords.longitude.toFixed(4);
@@ -1519,7 +1565,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         
         const alerts = await res.json();
-        if (alertsStatus) alertsStatus.textContent = `Loaded ${alerts.length} from server`;
+        if (alertsStatus) alertsStatus.textContent = `Loaded ${alerts.length} from server (threshold ≥ ${settings.threshold})`;
         const storedAlerts = getStoredAlerts();
         const storedIds = new Set(storedAlerts.map(a => `${a.v1_id}-${a.threshold}`));
         
@@ -1547,7 +1593,10 @@
     async function loadDatabaseAlerts() {
       try {
         const endpoint = getAlertsEndpoint();
-        const res = await fetch(`${endpoint}?limit=100`, { cache: 'no-store' });
+        const settings = getAlertSettings();
+        const params = new URLSearchParams({ limit: '100' });
+        if (settings?.threshold) params.set('threshold', settings.threshold.toString());
+        const res = await fetch(`${endpoint}?${params.toString()}`, { cache: 'no-store' });
         if (res.ok) {
           const dbAlerts = await res.json();
           if (alertsStatus) alertsStatus.textContent = `Showing ${dbAlerts.length} server alerts`;
@@ -1589,7 +1638,10 @@
       alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">Loading alerts...</div>';
       
       // Load alerts from database and local storage
-      const alerts = await loadDatabaseAlerts();
+      let alerts = await loadDatabaseAlerts();
+      if (settings?.threshold) {
+        alerts = alerts.filter(a => (a.threshold || 0) >= settings.threshold);
+      }
       
       if (alerts.length === 0) {
         alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">No alerts yet. Alerts will appear here when earthquakes exceed your threshold.</div>';
@@ -1678,6 +1730,7 @@
         saveAlertSettingsToStorage(settings);
         alert('Alert settings saved!');
         startAlertChecking();
+        displayAlerts();
       });
     }
     

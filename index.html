@@ -130,13 +130,6 @@
           <label><input type="radio" name="chartType" value="depth" /> Depth over Time</label>
         </div>
       </div>
-      <div class="control">
-        <label>
-          <input type="checkbox" id="hideDuplicates" />
-          Hide duplicates
-        </label>
-        <p class="muted" style="margin: 4px 0 0;">Removes repeated events with the same ID/time/place.</p>
-      </div>
       <div class="control alert-control">
         <label for="alertEnabled">
           <input type="checkbox" id="alertEnabled" /> Enable Alerts
@@ -174,6 +167,15 @@
         </div>
         <div id="quickQueryStatus" class="qq-status"></div>
       </div>
+      <div class="qq-row">
+        <div class="control">
+          <label>
+            <input type="checkbox" id="hideDuplicates" />
+            Hide duplicates
+          </label>
+          <p class="muted" style="margin: 4px 0 0;">Remove repeated events with same ID/time/place.</p>
+        </div>
+      </div>
       <div id="quickPresetButtons" class="qq-presets"></div>
       <div id="quickCustomBuilder" class="qq-custom">
         <div class="qq-custom-header">
@@ -189,10 +191,14 @@
             </div>
           </label>
           <label>
-            Minimum magnitude
+            Magnitude range
             <div class="slider-row">
               <input type="range" id="customMinMag" min="0" max="8" step="0.1" value="3.5" />
-              <span id="customMinMagValue">3.5</span>
+              <span id="customMinMagValue">Min 3.5</span>
+            </div>
+            <div class="slider-row">
+              <input type="range" id="customMaxMag" min="0" max="9" step="0.1" value="9" />
+              <span id="customMaxMagValue">Max 9.0</span>
             </div>
           </label>
           <label>
@@ -203,13 +209,42 @@
             </div>
           </label>
           <label class="checkbox-row">
-            <input type="checkbox" id="customUseLocation" />
-            Use my location
+            <input type="checkbox" id="customUseDates" />
+            Use custom date/time instead of a rolling window
+          </label>
+          <div id="customDatesWrap" style="display: none;">
+            <div class="form-row">
+              <label style="flex:1;">
+                Start (UTC)
+                <input type="datetime-local" id="customStart" />
+              </label>
+              <label style="flex:1;">
+                End (UTC)
+                <input type="datetime-local" id="customEnd" />
+              </label>
+            </div>
+          </div>
+          <label>
+            Location filter
+            <select id="customLocationMode">
+              <option value="none">No location filter</option>
+              <option value="geolocate">Use my location</option>
+              <option value="na">North America</option>
+              <option value="apac">Asia-Pacific</option>
+              <option value="custom">Custom coordinates</option>
+            </select>
+          </label>
+          <label id="customCoordsWrap" style="display: none;">
+            Custom lat/lon
+            <div class="form-row">
+              <input type="number" id="customLat" step="0.01" placeholder="Latitude" />
+              <input type="number" id="customLon" step="0.01" placeholder="Longitude" />
+            </div>
           </label>
           <label id="customRadiusWrap" style="display: none;">
             Radius (km)
             <div class="slider-row">
-              <input type="range" id="customRadius" min="50" max="1000" step="50" value="500" />
+              <input type="range" id="customRadius" min="50" max="5000" step="50" value="500" />
               <span id="customRadiusValue">500 km</span>
             </div>
           </label>
