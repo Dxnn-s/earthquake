@@ -1,33 +1,44 @@
-Earthquake Demo Script (Plain English)
-======================================
+Earthquake Demo Script
+======================
 
 Purpose
 -------
-Simple walkthrough to explain what the project does, where it runs, and the main features—no deep tech.
+Quick, plain-English walkthrough you can read aloud to showcase the project. Covers data flow, what to click, and backup talking points.
 
-What it does
-------------
-- Pulls the latest earthquake reports from the USGS and keeps a clean, deduped list of events.
-- Shows those events in a web page with filters, charts, and quick one-click views.
-- Lets you grab the same data through a simple API for other tools or apps.
+Pre-call sanity checks
+----------------------
+- Make sure `DATABASE_URL` is set for the API you’ll demo (local FastAPI or Vercel). Hit `...?limit=5&format=geojson` to confirm it responds.
+- Optional: run `python -m pipeline.ingest_usgs --hours 48` once so you have fresh data.
+- If showing alerts backed by the DB, ensure the alerts endpoint is up; otherwise stick to the local history view.
 
-Where it runs
--------------
-- The website is a static page you can open anywhere; it talks to the hosted API (Vercel) or a local one if you’re on your laptop.
-- The data is stored in a cloud database (Supabase/Postgres). A small background worker refreshes it every minute.
-- There’s also a basic Streamlit viewer and an iframe-friendly embed if you want to drop the chart into another site.
+What this app is
+----------------
+- Static frontend `index.html` that auto-targets your API (Vercel `/api/earthquakes` or local `http://localhost:8000/v1/earthquakes`) and falls back to the USGS CSV if the API is down.
+- Same JS powers an iframe-friendly embed (`embed/index.html`) and a Streamlit viewer (`magnitude.py`) that uses the API.
+- Data pipeline: USGS feed → `pipeline/ingest_usgs.py` dedupes with 5s/15km strict and 60s/25km +0.3 mag relaxed → PostGIS schema `db/schema.sql` → served by FastAPI (`api/main.py`) and Vercel (`api/earthquakes.js`). Worker (`worker/main.py`, `Dockerfile.worker`, `render.yaml`) polls every 60s; one-shot ingest is `python -m pipeline.ingest_usgs --hours 48`.
 
-Features to show (3–5 minutes)
-------------------------------
-- Filters: adjust minimum magnitude, pick a region, and flip between magnitude or depth charts.
-- Quick Queries: one-click presets (e.g., last 24h, M≥5) that load a chart and table; export to CSV or Excel; open the live API URL.
-- Alerts: turn on alerts, set a threshold, and view recent alerts (kept locally and can also pull from the database).
-- Dev Tools panel (optional): unlock with a simple passcode, pick which API to hit, run sample queries, and see the raw results.
+Filters the API supports (both FastAPI and Vercel)
+--------------------------------------------------
+- `start`, `end` (ISO UTC)
+- `minmag`, `maxmag`
+- `lat`, `lon`, `radius_km`
+- `bbox` (minlon,minlat,maxlon,maxlat)
+- `limit` (caps at 2000), `format=geojson` for a FeatureCollection
 
-Fallback story
---------------
-- If the hosted API is ever down, the page quietly switches to the public USGS feed so you still see fresh data (the status text notes the source).
+Live demo flow (3–5 minutes)
+----------------------------
+- Open `index.html`: move the Minimum Magnitude slider; switch Magnitude/Depth radio; pick a Region.
+- Run a Quick Query preset (e.g., “Last 24 Hours” or “M≥5”): point out chart + paged table, click “Open API URL,” and export CSV/XLSX.
+- Toggle Alerts: check “Enable Alerts,” set a threshold, click “Refresh from DB.” Mention that alerts persist in local history and can pull from the API if available.
+- Open Dev Tools (passcode `passcode`): switch endpoint (auto/Vercel/local), run “Basic” and “GeoJSON” tests, show inline JSON + mini chart; note the status dot for connectivity.
 
-One-liner to read
------------------
-“This pulls the latest USGS earthquakes, keeps a clean master list in the cloud, and serves it through a simple API and a lightweight website. You can filter, run one-click presets, export the results, turn on alerts, and even embed the chart elsewhere. If the API ever hiccups, it automatically falls back to the public feed so you still see updates.” 
+Backup talking points (if time or questions)
+--------------------------------------------
+- Fallback behavior: if the API is unreachable, the page silently loads the USGS day CSV so charts still populate (status text shows the source).
+- Embeds: `embed/index.html` hides controls; accepts URL params like `?minMag=4&chart=depth`.
+- Streamlit: `magnitude.py` uses the same API with sidebar filters and simple Mag/Depth plots.
+- Ops: `docker compose up --build` for local PostGIS + FastAPI + worker; `render.yaml` and `Dockerfile.worker` for hosted 60s polling; GitHub Actions workflow exists for a 5-minute cadence.
+
+One-liner narrative you can reuse
+---------------------------------
+“We ingest the USGS feed, dedupe it into canonical V1 events in PostGIS, and serve it through both FastAPI and a Vercel function. The static frontend auto-detects the API, falls back to the USGS CSV if needed, gives one-click presets with charts/tables/exports, a small alerts prototype, and a passworded dev panel to probe the API without writing code.” 
