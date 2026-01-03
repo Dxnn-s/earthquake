@@ -587,21 +587,21 @@
   function initCustomBuilder() {
     if (!customEls.container) return;
     const syncSlider = (inputEl, valueEl, formatter) => {
-      if (!inputEl || !valueEl) return;
+      if (!inputEl || !valueEl) return () => {};
       const update = () => {
-        const raw = inputEl.value;
-        const num = Number(raw);
-        valueEl.textContent = formatter ? formatter(raw, num) : raw;
+        const num = Number(inputEl.value);
+        valueEl.textContent = formatter ? formatter(inputEl.value, num) : inputEl.value;
       };
       inputEl.addEventListener('input', update);
       inputEl.addEventListener('change', update);
       update();
+      return update;
     };
-    syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
-    syncSlider(customEls.minMag, customEls.minMagValue, (v, n) => `Min ${Number.isFinite(n) ? n.toFixed(1) : v}`);
-    syncSlider(customEls.maxMag, customEls.maxMagValue, (v, n) => `Max ${Number.isFinite(n) ? n.toFixed(1) : v}`);
-    syncSlider(customEls.limit, customEls.limitValue, (v) => v);
-    syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
+    const updateLookback = syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
+    const updateMin = syncSlider(customEls.minMag, customEls.minMagValue, (v, n) => `Min ${Number.isFinite(n) ? n.toFixed(1) : v}`);
+    const updateMax = syncSlider(customEls.maxMag, customEls.maxMagValue, (v, n) => `Max ${Number.isFinite(n) ? n.toFixed(1) : v}`);
+    const updateLimit = syncSlider(customEls.limit, customEls.limitValue, (v) => v);
+    const updateRadius = syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
 
     const syncMagBounds = () => {
       if (!customEls.minMag || !customEls.maxMag) return;
@@ -611,8 +611,8 @@
         maxVal = minVal;
         customEls.maxMag.value = String(maxVal);
       }
-      if (customEls.minMagValue) customEls.minMagValue.textContent = `Min ${minVal.toFixed(1)}`;
-      if (customEls.maxMagValue) customEls.maxMagValue.textContent = `Max ${maxVal.toFixed(1)}`;
+      updateMin();
+      updateMax();
     };
     if (customEls.minMag) customEls.minMag.addEventListener('input', syncMagBounds);
     if (customEls.maxMag) customEls.maxMag.addEventListener('input', syncMagBounds);
@@ -625,6 +625,9 @@
         const showCoords = mode === 'custom';
         customEls.radiusWrap.style.display = showRadius ? 'block' : 'none';
         if (customEls.coordsWrap) customEls.coordsWrap.style.display = showCoords ? 'block' : 'none';
+        if (showRadius) {
+          updateRadius();
+        }
       };
       customEls.locationMode.addEventListener('change', toggleLocationUI);
       toggleLocationUI();
