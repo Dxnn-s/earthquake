@@ -66,13 +66,9 @@
   const customEls = {
     container: document.getElementById('quickCustomBuilder'),
     lookback: document.getElementById('customLookback'),
-    lookbackValue: document.getElementById('customLookbackValue'),
     minMag: document.getElementById('customMinMag'),
-    minMagValue: document.getElementById('customMinMagValue'),
     maxMag: document.getElementById('customMaxMag'),
-    maxMagValue: document.getElementById('customMaxMagValue'),
     limit: document.getElementById('customLimit'),
-    limitValue: document.getElementById('customLimitValue'),
     useDates: document.getElementById('customUseDates'),
     datesWrap: document.getElementById('customDatesWrap'),
     start: document.getElementById('customStart'),
@@ -83,7 +79,6 @@
     lon: document.getElementById('customLon'),
     radiusWrap: document.getElementById('customRadiusWrap'),
     radius: document.getElementById('customRadius'),
-    radiusValue: document.getElementById('customRadiusValue'),
     runBtn: document.getElementById('customRun'),
     status: document.getElementById('customStatus'),
   };
@@ -586,26 +581,6 @@
 
   function initCustomBuilder() {
     if (!customEls.container) return;
-    const bindSlider = (inputId, valueId, formatter) => {
-      const inputEl = typeof inputId === 'string' ? document.getElementById(inputId) : inputId;
-      const valueEl = typeof valueId === 'string' ? document.getElementById(valueId) : valueId;
-      if (!inputEl || !valueEl) return () => {};
-      const update = () => {
-        const raw = inputEl.value;
-        const num = Number(raw);
-        valueEl.textContent = formatter ? formatter(num, raw) : raw;
-      };
-      ['input', 'change'].forEach(evt => inputEl.addEventListener(evt, update));
-      update();
-      return update;
-    };
-
-    const updateLookback = bindSlider('customLookback', 'customLookbackValue', (n) => `${n}h`);
-    const updateMin = bindSlider('customMinMag', 'customMinMagValue', (n, raw) => `Min ${Number.isFinite(n) ? n.toFixed(1) : raw}`);
-    const updateMax = bindSlider('customMaxMag', 'customMaxMagValue', (n, raw) => `Max ${Number.isFinite(n) ? n.toFixed(1) : raw}`);
-    const updateLimit = bindSlider('customLimit', 'customLimitValue', (n, raw) => Number.isFinite(n) ? Math.round(n) : raw);
-    const updateRadius = bindSlider('customRadius', 'customRadiusValue', (n, raw) => `${Number.isFinite(n) ? Math.round(n) : raw} km`);
-
     const syncMagBounds = () => {
       if (!customEls.minMag || !customEls.maxMag) return;
       let minVal = parseFloat(customEls.minMag.value || '0');
@@ -614,8 +589,6 @@
         maxVal = minVal;
         customEls.maxMag.value = String(maxVal);
       }
-      updateMin();
-      updateMax();
     };
     if (customEls.minMag) customEls.minMag.addEventListener('input', syncMagBounds);
     if (customEls.maxMag) customEls.maxMag.addEventListener('input', syncMagBounds);
@@ -628,9 +601,6 @@
         const showCoords = mode === 'custom';
         customEls.radiusWrap.style.display = showRadius ? 'block' : 'none';
         if (customEls.coordsWrap) customEls.coordsWrap.style.display = showCoords ? 'block' : 'none';
-        if (showRadius) {
-          if (typeof updateRadius === 'function') updateRadius();
-        }
       };
       customEls.locationMode.addEventListener('change', toggleLocationUI);
       toggleLocationUI();
