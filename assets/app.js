@@ -586,22 +586,25 @@
 
   function initCustomBuilder() {
     if (!customEls.container) return;
-    const syncSlider = (inputEl, valueEl, formatter) => {
+    const bindSlider = (inputId, valueId, formatter) => {
+      const inputEl = typeof inputId === 'string' ? document.getElementById(inputId) : inputId;
+      const valueEl = typeof valueId === 'string' ? document.getElementById(valueId) : valueId;
       if (!inputEl || !valueEl) return () => {};
       const update = () => {
-        const num = Number(inputEl.value);
-        valueEl.textContent = formatter ? formatter(inputEl.value, num) : inputEl.value;
+        const raw = inputEl.value;
+        const num = Number(raw);
+        valueEl.textContent = formatter ? formatter(num, raw) : raw;
       };
-      inputEl.addEventListener('input', update);
-      inputEl.addEventListener('change', update);
+      ['input', 'change'].forEach(evt => inputEl.addEventListener(evt, update));
       update();
       return update;
     };
-    const updateLookback = syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
-    const updateMin = syncSlider(customEls.minMag, customEls.minMagValue, (v, n) => `Min ${Number.isFinite(n) ? n.toFixed(1) : v}`);
-    const updateMax = syncSlider(customEls.maxMag, customEls.maxMagValue, (v, n) => `Max ${Number.isFinite(n) ? n.toFixed(1) : v}`);
-    const updateLimit = syncSlider(customEls.limit, customEls.limitValue, (v) => v);
-    const updateRadius = syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
+
+    const updateLookback = bindSlider('customLookback', 'customLookbackValue', (n) => `${n}h`);
+    const updateMin = bindSlider('customMinMag', 'customMinMagValue', (n, raw) => `Min ${Number.isFinite(n) ? n.toFixed(1) : raw}`);
+    const updateMax = bindSlider('customMaxMag', 'customMaxMagValue', (n, raw) => `Max ${Number.isFinite(n) ? n.toFixed(1) : raw}`);
+    const updateLimit = bindSlider('customLimit', 'customLimitValue', (n, raw) => Number.isFinite(n) ? Math.round(n) : raw);
+    const updateRadius = bindSlider('customRadius', 'customRadiusValue', (n, raw) => `${Number.isFinite(n) ? Math.round(n) : raw} km`);
 
     const syncMagBounds = () => {
       if (!customEls.minMag || !customEls.maxMag) return;
@@ -626,7 +629,7 @@
         customEls.radiusWrap.style.display = showRadius ? 'block' : 'none';
         if (customEls.coordsWrap) customEls.coordsWrap.style.display = showCoords ? 'block' : 'none';
         if (showRadius) {
-          updateRadius();
+          if (typeof updateRadius === 'function') updateRadius();
         }
       };
       customEls.locationMode.addEventListener('change', toggleLocationUI);
@@ -868,7 +871,7 @@
     setQuickStatus('Select a preset to run a quick query.');
     initCustomBuilder();
   }
-  
+
   function changeQuickPage(delta) {
     if (!quickState.rows.length) return;
     const rows = state.hideDuplicates ? dedupeEvents(quickState.rows) : quickState.rows;
