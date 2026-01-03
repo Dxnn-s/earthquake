@@ -30,6 +30,9 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: "DATABASE_URL not configured" });
   }
 
+  const maxAgeMs = 14 * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - maxAgeMs;
+
   const limitNum = Math.min(parseNumber(req.query.limit) || 50, 200);
   const thresholdNum = parseNumber(req.query.threshold);
 
@@ -58,8 +61,12 @@ module.exports = async (req, res) => {
     const client = await getPool().connect();
     try {
       const { rows } = await client.query(sql, params);
+      const filtered = rows.filter((r) => {
+        const t = new Date(r.fired_at || r.time_utc || 0).getTime();
+        return Number.isFinite(t) && t >= cutoff;
+      });
       return res.status(200).json(
-        rows.map((r) => ({
+        filtered.map((r) => ({
           v1_id: r.v1_id,
           threshold: Number(r.threshold),
           fired_at: r.fired_at,

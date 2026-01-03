@@ -600,6 +600,21 @@
     syncSlider(customEls.limit, customEls.limitValue, (v) => v);
     syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
 
+    const syncMagBounds = () => {
+      if (!customEls.minMag || !customEls.maxMag) return;
+      let minVal = parseFloat(customEls.minMag.value || '0');
+      let maxVal = parseFloat(customEls.maxMag.value || '9');
+      if (minVal > maxVal) {
+        maxVal = minVal;
+        customEls.maxMag.value = String(maxVal);
+      }
+      if (customEls.minMagValue) customEls.minMagValue.textContent = `Min ${minVal.toFixed(1)}`;
+      if (customEls.maxMagValue) customEls.maxMagValue.textContent = `Max ${maxVal.toFixed(1)}`;
+    };
+    if (customEls.minMag) customEls.minMag.addEventListener('input', syncMagBounds);
+    if (customEls.maxMag) customEls.maxMag.addEventListener('input', syncMagBounds);
+    syncMagBounds();
+
     if (customEls.locationMode && customEls.radiusWrap) {
       const toggleLocationUI = () => {
         const mode = customEls.locationMode.value;
@@ -617,6 +632,8 @@
         customEls.datesWrap.style.display = e.target.checked ? 'block' : 'none';
       });
     }
+    
+    setCustomStatus('Pick sliders or presets, then Run.');
 
     if (customEls.runBtn) {
       customEls.runBtn.addEventListener('click', async () => {
@@ -1467,7 +1484,8 @@
   (function initAlertSystem() {
     const STORAGE_KEY_SETTINGS = 'earthquake_alert_settings';
     const STORAGE_KEY_ALERTS = 'earthquake_alert_history';
-    const ALERT_CHECK_INTERVAL = 60000; // Check every minute
+    const ALERT_CHECK_INTERVAL = 120000; // Check every 2 minutes to avoid churn
+    const MAX_ALERT_AGE_DAYS = 14;
     
     let alertCheckInterval = null;
     let lastCheckedTime = null;
@@ -1495,15 +1513,14 @@
     
     function getStoredAlerts() {
       const stored = localStorage.getItem(STORAGE_KEY_ALERTS);
-      if (stored) {
-        return JSON.parse(stored);
-      }
-      return [];
+      if (!stored) return [];
+      const parsed = JSON.parse(stored);
+      return pruneOldAlerts(parsed);
     }
     
     function saveAlertsToStorage(alerts) {
-      // Keep only last 100 alerts
-      const limited = alerts.slice(0, 100);
+      // Keep only last 100 alerts and prune old ones
+      const limited = pruneOldAlerts(alerts).slice(0, 100);
       localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(limited));
     }
     
@@ -1517,6 +1534,14 @@
         return true;
       }
       return false;
+    }
+    
+    function pruneOldAlerts(alerts) {
+      const cutoff = Date.now() - MAX_ALERT_AGE_DAYS * 24 * 60 * 60 * 1000;
+      return (alerts || []).filter(a => {
+        const t = new Date(a.fired_at || a.time_utc || 0).getTime();
+        return Number.isFinite(t) && t >= cutoff;
+      });
     }
     
     function requestNotificationPermission() {
@@ -1598,10 +1623,11 @@
         if (settings?.threshold) params.set('threshold', settings.threshold.toString());
         const res = await fetch(`${endpoint}?${params.toString()}`, { cache: 'no-store' });
         if (res.ok) {
-          const dbAlerts = await res.json();
+          let dbAlerts = await res.json();
+          dbAlerts = pruneOldAlerts(dbAlerts);
           if (alertsStatus) alertsStatus.textContent = `Showing ${dbAlerts.length} server alerts`;
           // Merge with local alerts, prioritizing database alerts
-          const localAlerts = getStoredAlerts();
+          const localAlerts = pruneOldAlerts(getStoredAlerts());
           const allAlerts = [...dbAlerts];
           // Add local alerts that aren't in database
           const dbIds = new Set(dbAlerts.map(a => `${a.v1_id}-${a.threshold}`));
