@@ -130,6 +130,13 @@
           <label><input type="radio" name="chartType" value="depth" /> Depth over Time</label>
         </div>
       </div>
+      <div class="control">
+        <label>
+          <input type="checkbox" id="hideDuplicates" />
+          Hide duplicates
+        </label>
+        <p class="muted" style="margin: 4px 0 0;">Removes repeated events with the same ID/time/place.</p>
+      </div>
       <div class="control alert-control">
         <label for="alertEnabled">
           <input type="checkbox" id="alertEnabled" /> Enable Alerts
@@ -150,6 +157,7 @@
     <section id="alertsSection" class="alerts-section" style="display: none;">
       <div class="alerts-header">
         <h3>Earthquake Alerts</h3>
+        <span id="alertsStatus" class="muted"></span>
         <div style="display: flex; gap: 8px;">
           <button id="refreshAlerts" class="btn-small">Refresh from DB</button>
           <button id="clearAlerts" class="btn-small">Clear History</button>
@@ -167,6 +175,50 @@
         <div id="quickQueryStatus" class="qq-status"></div>
       </div>
       <div id="quickPresetButtons" class="qq-presets"></div>
+      <div id="quickCustomBuilder" class="qq-custom">
+        <div class="qq-custom-header">
+          <h4>Custom Query Builder</h4>
+          <p class="muted">Pick a time window, minimum magnitude, optional location, and click run.</p>
+        </div>
+        <div class="qq-custom-grid">
+          <label>
+            Time window (hours)
+            <div class="slider-row">
+              <input type="range" id="customLookback" min="6" max="168" step="6" value="48" />
+              <span id="customLookbackValue">48h</span>
+            </div>
+          </label>
+          <label>
+            Minimum magnitude
+            <div class="slider-row">
+              <input type="range" id="customMinMag" min="0" max="8" step="0.1" value="3.5" />
+              <span id="customMinMagValue">3.5</span>
+            </div>
+          </label>
+          <label>
+            Result limit
+            <div class="slider-row">
+              <input type="range" id="customLimit" min="50" max="2000" step="50" value="400" />
+              <span id="customLimitValue">400</span>
+            </div>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="customUseLocation" />
+            Use my location
+          </label>
+          <label id="customRadiusWrap" style="display: none;">
+            Radius (km)
+            <div class="slider-row">
+              <input type="range" id="customRadius" min="50" max="1000" step="50" value="500" />
+              <span id="customRadiusValue">500 km</span>
+            </div>
+          </label>
+        </div>
+        <div class="qq-custom-actions">
+          <button id="customRun" class="test-btn primary">Run Custom Query</button>
+          <span id="customStatus" class="muted"></span>
+        </div>
+      </div>
       <div id="quickActions" class="qq-actions" style="display: none;">
         <div id="quickSummary" class="qq-summary"></div>
         <div class="qq-exports">

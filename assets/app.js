@@ -21,12 +21,26 @@
     return '/api/earthquakes';
   }
 
+  function dedupeEvents(data) {
+    const seen = new Set();
+    const output = [];
+    (data || []).forEach(d => {
+      const t = d.time_iso || (d.time ? d.time.toISOString() : '');
+      const key = d.v1_id ? `id:${d.v1_id}` : `${t}|${d.place || ''}|${Number(d.mag).toFixed(2)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      output.push(d);
+    });
+    return output;
+  }
+
   const els = {
     minMag: document.getElementById('minMag'),
     minMagValue: document.getElementById('minMagValue'),
     region: document.getElementById('region'),
     chartCanvas: document.getElementById('chart'),
     status: document.getElementById('status'),
+    hideDuplicates: document.getElementById('hideDuplicates'),
   };
   
   const quickEls = {
@@ -48,6 +62,22 @@
     prevPage: document.getElementById('quickPrevPage'),
     nextPage: document.getElementById('quickNextPage'),
   };
+  
+  const customEls = {
+    container: document.getElementById('quickCustomBuilder'),
+    lookback: document.getElementById('customLookback'),
+    lookbackValue: document.getElementById('customLookbackValue'),
+    minMag: document.getElementById('customMinMag'),
+    minMagValue: document.getElementById('customMinMagValue'),
+    limit: document.getElementById('customLimit'),
+    limitValue: document.getElementById('customLimitValue'),
+    useLocation: document.getElementById('customUseLocation'),
+    radiusWrap: document.getElementById('customRadiusWrap'),
+    radius: document.getElementById('customRadius'),
+    radiusValue: document.getElementById('customRadiusValue'),
+    runBtn: document.getElementById('customRun'),
+    status: document.getElementById('customStatus'),
+  };
 
   const state = {
     data: [],
@@ -59,6 +89,7 @@
     baseData: [],
     baseSaved: false,
     activeQueryLabel: null,
+    hideDuplicates: false,
   };
   
   const quickState = {
@@ -153,7 +184,8 @@
     const region = state.region;
     let filtered = state.data.filter(d => d.mag >= minMag);
     if (region && region !== 'All') filtered = filtered.filter(d => d.region === region);
-    return filtered;
+    const deduped = state.hideDuplicates ? dedupeEvents(filtered) : filtered;
+    return deduped;
   }
 
   function fmtTime(d) {
@@ -285,6 +317,12 @@
     quickEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
   }
   
+  function setCustomStatus(msg, isError) {
+    if (!customEls.status) return;
+    customEls.status.textContent = msg || '';
+    customEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+  
   function normalizeApiRows(data) {
     let features = [];
     if (Array.isArray(data?.features)) {
@@ -327,7 +365,8 @@
   
   function renderQuickChart(rows) {
     if (!quickEls.chartCanvas || !quickEls.chartContainer) return;
-    if (!rows || rows.length === 0) {
+    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    if (!viewRows || viewRows.length === 0) {
       quickEls.chartContainer.style.display = 'none';
       if (quickState.chart) {
         quickState.chart.destroy();
@@ -348,7 +387,7 @@
         datasets: [
           {
             label: 'Magnitude',
-            data: rows.map(r => ({ x: r.time, y: r.mag })),
+            data: viewRows.map(r => ({ x: r.time, y: r.mag })),
             borderColor: 'rgba(78,161,255,1)',
             backgroundColor: 'rgba(78,161,255,0.1)',
             yAxisID: 'y',
@@ -356,7 +395,7 @@
           },
           {
             label: 'Depth (km)',
-            data: rows.map(r => ({ x: r.time, y: r.depth })),
+            data: viewRows.map(r => ({ x: r.time, y: r.depth })),
             borderColor: 'rgba(255,140,0,1)',
             backgroundColor: 'rgba(255,140,0,0.1)',
             yAxisID: 'y1',
@@ -406,7 +445,8 @@
   
   function renderQuickTable(rows) {
     if (!quickEls.tableContainer || !quickEls.tableBody || !quickEls.previewNote) return;
-    if (!rows || rows.length === 0) {
+    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    if (!viewRows || viewRows.length === 0) {
       quickEls.tableContainer.style.display = 'none';
       quickEls.tableBody.innerHTML = '';
       if (quickEls.prevPage) quickEls.prevPage.disabled = true;
@@ -414,10 +454,10 @@
       return;
     }
     quickEls.tableContainer.style.display = 'block';
-    const totalPages = Math.max(1, Math.ceil(rows.length / quickState.pageSize));
+    const totalPages = Math.max(1, Math.ceil(viewRows.length / quickState.pageSize));
     quickState.page = Math.min(quickState.page, totalPages - 1);
     const startIdx = quickState.page * quickState.pageSize;
-    const preview = rows.slice(startIdx, startIdx + quickState.pageSize);
+    const preview = viewRows.slice(startIdx, startIdx + quickState.pageSize);
     quickEls.tableBody.innerHTML = preview.map(r => {
       const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '—';
       const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '—';
@@ -428,8 +468,8 @@
         <td>${r.place}</td>
       </tr>`;
     }).join('');
-    const showing = `${startIdx + 1}-${Math.min(startIdx + preview.length, rows.length)}`;
-    const extra = `${showing} of ${rows.length}`;
+    const showing = `${startIdx + 1}-${Math.min(startIdx + preview.length, viewRows.length)}`;
+    const extra = `${showing} of ${viewRows.length}`;
     quickEls.previewNote.textContent = `${extra}${quickState.limit ? ` (limit ${quickState.limit})` : ''}`;
     if (quickEls.prevPage) quickEls.prevPage.disabled = quickState.page === 0;
     if (quickEls.nextPage) quickEls.nextPage.disabled = quickState.page >= totalPages - 1;
@@ -437,18 +477,19 @@
   
   function updateQuickActions(rows, url, preset, meta) {
     if (!quickEls.actions || !quickEls.summary || !quickEls.apiLink) return;
-    if (!rows || rows.length === 0) {
+    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    if (!viewRows || viewRows.length === 0) {
       quickEls.actions.style.display = 'none';
       return;
     }
     quickEls.actions.style.display = 'flex';
     const truncated = meta?.truncated ? ' (limit reached)' : '';
-    quickEls.summary.textContent = `${rows.length} events${truncated}${preset ? ` · ${preset.label}` : ''}`;
+    quickEls.summary.textContent = `${viewRows.length} events${truncated}${preset ? ` · ${preset.label}` : ''}${state.hideDuplicates ? ' (deduped)' : ''}`;
     quickEls.apiLink.href = url;
     
     [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink, quickEls.clear].forEach(el => {
       if (el) {
-        const disabled = !rows.length;
+        const disabled = !viewRows.length;
         if (el.tagName === 'A') {
           el.style.opacity = disabled ? '0.5' : '1';
           el.style.pointerEvents = disabled ? 'none' : 'auto';
@@ -470,7 +511,9 @@
   
   function exportQuickData(type) {
     if (!quickState.rows || quickState.rows.length === 0) return;
-    const rows = quickState.rows.map(r => ({
+    const sourceRows = state.hideDuplicates ? dedupeEvents(quickState.rows) : quickState.rows;
+    if (!sourceRows.length) return;
+    const rows = sourceRows.map(r => ({
       time_utc: r.time_iso,
       best_mag: r.mag,
       best_depth_km: r.depth,
@@ -531,6 +574,85 @@
       );
     });
   }
+
+  function initCustomBuilder() {
+    if (!customEls.container) return;
+    const syncSlider = (inputEl, valueEl, formatter) => {
+      if (!inputEl || !valueEl) return;
+      const update = () => {
+        valueEl.textContent = formatter ? formatter(inputEl.value) : inputEl.value;
+      };
+      inputEl.addEventListener('input', update);
+      update();
+    };
+    syncSlider(customEls.lookback, customEls.lookbackValue, (v) => `${v}h`);
+    syncSlider(customEls.minMag, customEls.minMagValue, (v) => Number(v).toFixed(1));
+    syncSlider(customEls.limit, customEls.limitValue, (v) => v);
+    syncSlider(customEls.radius, customEls.radiusValue, (v) => `${v} km`);
+
+    if (customEls.useLocation && customEls.radiusWrap) {
+      customEls.useLocation.addEventListener('change', (e) => {
+        customEls.radiusWrap.style.display = e.target.checked ? 'block' : 'none';
+      });
+    }
+
+    if (customEls.runBtn) {
+      customEls.runBtn.addEventListener('click', async () => {
+        try {
+          setCustomStatus('Running custom query…');
+          customEls.runBtn.disabled = true;
+          const lookbackHours = parseFloat(customEls.lookback?.value || '48');
+          const minMag = parseFloat(customEls.minMag?.value || '3.5');
+          const limit = parseInt(customEls.limit?.value || '400', 10);
+          const useLocation = customEls.useLocation?.checked;
+          let coords = null;
+          if (useLocation) {
+            try {
+              coords = await getUserLocation();
+            } catch (geoErr) {
+              setCustomStatus(geoErr.message || 'Location unavailable.', true);
+              return;
+            }
+          }
+          const end = new Date();
+          const start = new Date(end.getTime() - lookbackHours * 60 * 60 * 1000);
+          const params = {
+            start: start.toISOString(),
+            end: end.toISOString(),
+            minmag: minMag.toString(),
+            limit: limit.toString(),
+            format: 'geojson',
+          };
+          if (coords) {
+            params.lat = coords.latitude.toFixed(4);
+            params.lon = coords.longitude.toFixed(4);
+            params.radius_km = (customEls.radius ? customEls.radius.value : '500');
+          }
+          const { rows, url, meta } = await fetchQuickData(params);
+          quickState.rows = rows;
+          quickState.lastUrl = url;
+          quickState.preset = { id: 'custom', label: 'Custom Query' };
+          quickState.page = 0;
+          quickState.limit = params.limit;
+
+          renderQuickChart(rows);
+          renderQuickTable(rows);
+          updateQuickActions(rows, url, quickState.preset, meta);
+          applyQuickRowsToMain(rows, quickState.preset);
+
+          const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+          const countMsg = viewRows.length ? `${viewRows.length} events loaded${meta.truncated ? ' (limit reached)' : ''}` : 'No events found';
+          setCustomStatus(countMsg, viewRows.length === 0);
+          setQuickStatus(countMsg, viewRows.length === 0);
+        } catch (err) {
+          console.error(err);
+          setCustomStatus(err.message || 'Failed to run custom query.', true);
+        } finally {
+          customEls.runBtn.disabled = false;
+        }
+      });
+    }
+  }
   
   async function fetchQuickData(params) {
     const endpoint = getApiEndpoint();
@@ -554,20 +676,23 @@
     if (!Array.isArray(rows)) return;
     const mapped = rows.map(r => ({
       time: new Date(r.time),
+      time_iso: r.time_iso || (r.time ? r.time.toISOString() : undefined),
       mag: r.mag,
       depth: r.depth,
       place: r.place,
       region: extractRegion(r.place),
+      v1_id: r.v1_id,
     }));
+    const finalRows = state.hideDuplicates ? dedupeEvents(mapped) : mapped;
     // Expand time window to fit query range, but cap at 7 days
-    if (mapped.length > 1) {
-      const minTime = mapped[0].time.getTime();
-      const maxTime = mapped[mapped.length - 1].time.getTime();
+    if (finalRows.length > 1) {
+      const minTime = finalRows[0].time.getTime();
+      const maxTime = finalRows[finalRows.length - 1].time.getTime();
       const hoursSpan = (maxTime - minTime) / (1000 * 60 * 60);
       TIME_WINDOW_HOURS = Math.min(7 * 24, Math.max(DEFAULT_TIME_WINDOW_HOURS, Math.ceil(hoursSpan + 2)));
     }
     state.activeQueryLabel = preset ? preset.label : null;
-    setMainData(mapped, preset ? preset.label : 'Quick query');
+    setMainData(finalRows, preset ? preset.label : 'Quick query');
   }
   
   function resetToBaseData() {
@@ -672,13 +797,15 @@
     buildQuickPresetButtons();
     bindQuickExports();
     setQuickStatus('Select a preset to run a quick query.');
+    initCustomBuilder();
   }
   
   function changeQuickPage(delta) {
     if (!quickState.rows.length) return;
-    const totalPages = Math.max(1, Math.ceil(quickState.rows.length / quickState.pageSize));
+    const rows = state.hideDuplicates ? dedupeEvents(quickState.rows) : quickState.rows;
+    const totalPages = Math.max(1, Math.ceil(rows.length / quickState.pageSize));
     quickState.page = Math.min(Math.max(0, quickState.page + delta), totalPages - 1);
-    renderQuickTable(quickState.rows);
+    renderQuickTable(rows);
   }
 
   function buildDataset(data) {
@@ -842,6 +969,18 @@
       state.chartType = e.target.value;
       updateChart();
     }));
+    if (els.hideDuplicates) {
+      els.hideDuplicates.addEventListener('change', (e) => {
+        state.hideDuplicates = e.target.checked;
+        // Re-apply current data and quick displays with dedupe setting
+        updateChart();
+        renderQuickChart(quickState.rows);
+        renderQuickTable(quickState.rows);
+        const meta = { truncated: quickState.limit ? (quickState.rows.length >= Number(quickState.limit)) : false };
+        updateQuickActions(quickState.rows, quickState.lastUrl, quickState.preset, meta);
+      });
+      state.hideDuplicates = els.hideDuplicates.checked;
+    }
   }
 
   async function loadDataFromAPI() {
@@ -1294,6 +1433,7 @@
     const alertsSection = document.getElementById('alertsSection');
     const alertsList = document.getElementById('alertsList');
     const clearAlerts = document.getElementById('clearAlerts');
+    const alertsStatus = document.getElementById('alertsStatus');
     
     function getAlertSettings() {
       const stored = localStorage.getItem(STORAGE_KEY_SETTINGS);
@@ -1368,6 +1508,7 @@
       if (!settings.enabled) return;
       
       try {
+        if (alertsStatus) alertsStatus.textContent = 'Checking…';
         const endpoint = getAlertsEndpoint();
         const params = new URLSearchParams({
           limit: '50',
@@ -1378,6 +1519,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         
         const alerts = await res.json();
+        if (alertsStatus) alertsStatus.textContent = `Loaded ${alerts.length} from server`;
         const storedAlerts = getStoredAlerts();
         const storedIds = new Set(storedAlerts.map(a => `${a.v1_id}-${a.threshold}`));
         
@@ -1398,6 +1540,7 @@
         displayAlerts();
       } catch (err) {
         console.error('Failed to check for alerts:', err);
+        if (alertsStatus) alertsStatus.textContent = 'Server unavailable, showing local history';
       }
     }
     
@@ -1407,6 +1550,7 @@
         const res = await fetch(`${endpoint}?limit=100`, { cache: 'no-store' });
         if (res.ok) {
           const dbAlerts = await res.json();
+          if (alertsStatus) alertsStatus.textContent = `Showing ${dbAlerts.length} server alerts`;
           // Merge with local alerts, prioritizing database alerts
           const localAlerts = getStoredAlerts();
           const allAlerts = [...dbAlerts];
