@@ -619,10 +619,10 @@
         try {
           setCustomStatus('Running custom query…');
           customEls.runBtn.disabled = true;
-          const lookbackHours = parseFloat(customEls.lookback?.value || '48');
-          const minMag = parseFloat(customEls.minMag?.value || '3.5');
-          const maxMag = parseFloat(customEls.maxMag?.value || '9');
-          const limit = parseInt(customEls.limit?.value || '400', 10);
+          const lookbackHours = Number.isFinite(parseFloat(customEls.lookback?.value)) ? parseFloat(customEls.lookback.value) : 48;
+          const minMag = Number.isFinite(parseFloat(customEls.minMag?.value)) ? parseFloat(customEls.minMag.value) : 0;
+          const maxMag = Number.isFinite(parseFloat(customEls.maxMag?.value)) ? parseFloat(customEls.maxMag.value) : 9;
+          const limit = Number.isFinite(parseInt(customEls.limit?.value, 10)) ? parseInt(customEls.limit.value, 10) : 400;
           if (Number.isFinite(minMag) && Number.isFinite(maxMag) && minMag > maxMag) {
             setCustomStatus('Min magnitude cannot exceed max magnitude.', true);
             return;
@@ -664,11 +664,16 @@
             const endVal = customEls.end?.value;
             if (startVal) params.start = new Date(startVal).toISOString();
             if (endVal) params.end = new Date(endVal).toISOString();
+            if (params.start && params.end && new Date(params.start) > new Date(params.end)) {
+              setCustomStatus('Start time must be before end time.', true);
+              return;
+            }
           }
           if (coords) {
             params.lat = coords.latitude.toFixed(4);
             params.lon = coords.longitude.toFixed(4);
-            params.radius_km = (customEls.radius ? customEls.radius.value : '500');
+            const radiusVal = Number.isFinite(parseFloat(customEls.radius?.value)) ? parseFloat(customEls.radius.value) : 500;
+            params.radius_km = radiusVal.toString();
           }
           const { rows, url, meta } = await fetchQuickData(params);
           quickState.rows = rows;

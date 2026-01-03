@@ -184,16 +184,16 @@
         </div>
         <div class="qq-custom-grid">
           <label>
-            Time window (hours)
+            Time window (hours, rolling)
             <input type="number" id="customLookback" min="1" max="168" step="1" value="48" />
           </label>
           <label>
-            Magnitude range
-            <input type="number" id="customMinMag" min="0" max="9" step="0.1" value="3.5" placeholder="Min" />
-            <input type="number" id="customMaxMag" min="0" max="9" step="0.1" value="9" placeholder="Max" />
+            Magnitude range (min / max)
+            <input type="number" id="customMinMag" min="0" max="9" step="0.1" value="3.5" placeholder="Min magnitude" />
+            <input type="number" id="customMaxMag" min="0" max="9" step="0.1" value="9" placeholder="Max magnitude" />
           </label>
           <label>
-            Result limit
+            Result limit (1-2000)
             <input type="number" id="customLimit" min="10" max="2000" step="10" value="400" />
           </label>
           <label class="checkbox-row">
