@@ -711,7 +711,13 @@
       const errMsg = data?.error || data?.message || `HTTP ${res.status}`;
       throw new Error(errMsg);
     }
-    const rows = normalizeApiRows(data);
+    const rows = normalizeApiRows(data).filter(r => {
+      const minMag = Number(params.minmag);
+      const maxMag = Number(params.maxmag);
+      const passesMin = Number.isFinite(minMag) ? r.mag >= minMag : true;
+      const passesMax = Number.isFinite(maxMag) ? r.mag <= maxMag : true;
+      return passesMin && passesMax;
+    });
     const meta = {
       count: Array.isArray(rows) ? rows.length : 0,
       truncated: params.limit && rows.length >= Number(params.limit),
