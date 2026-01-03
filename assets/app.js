@@ -63,25 +63,26 @@
     nextPage: document.getElementById('quickNextPage'),
   };
   
-  const customEls = {
-    container: document.getElementById('quickCustomBuilder'),
-    lookback: document.getElementById('customLookback'),
-    minMag: document.getElementById('customMinMag'),
-    maxMag: document.getElementById('customMaxMag'),
-    limit: document.getElementById('customLimit'),
-    useDates: document.getElementById('customUseDates'),
-    datesWrap: document.getElementById('customDatesWrap'),
-    start: document.getElementById('customStart'),
-    end: document.getElementById('customEnd'),
-    locationMode: document.getElementById('customLocationMode'),
-    coordsWrap: document.getElementById('customCoordsWrap'),
-    lat: document.getElementById('customLat'),
-    lon: document.getElementById('customLon'),
-    radiusWrap: document.getElementById('customRadiusWrap'),
-    radius: document.getElementById('customRadius'),
-    runBtn: document.getElementById('customRun'),
-    status: document.getElementById('customStatus'),
-  };
+  const customEls = { container: document.getElementById('quickCustomBuilder') };
+  // Scope the custom builder controls to their container to avoid clashing with dev-tools inputs
+  if (customEls.container) {
+    customEls.lookback = customEls.container.querySelector('#customLookback');
+    customEls.minMag = customEls.container.querySelector('#customMinMag');
+    customEls.maxMag = customEls.container.querySelector('#customMaxMag');
+    customEls.limit = customEls.container.querySelector('#customLimit');
+    customEls.useDates = customEls.container.querySelector('#customUseDates');
+    customEls.datesWrap = customEls.container.querySelector('#customDatesWrap');
+    customEls.start = customEls.container.querySelector('#customStart');
+    customEls.end = customEls.container.querySelector('#customEnd');
+    customEls.locationMode = customEls.container.querySelector('#customLocationMode');
+    customEls.coordsWrap = customEls.container.querySelector('#customCoordsWrap');
+    customEls.lat = customEls.container.querySelector('#customLat');
+    customEls.lon = customEls.container.querySelector('#customLon');
+    customEls.radiusWrap = customEls.container.querySelector('#customRadiusWrap');
+    customEls.radius = customEls.container.querySelector('#customRadius');
+    customEls.runBtn = customEls.container.querySelector('#customRun');
+    customEls.status = customEls.container.querySelector('#customStatus');
+  }
 
   const state = {
     data: [],
