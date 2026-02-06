@@ -34,6 +34,10 @@
     return output;
   }
 
+  function cleanRows(rows) {
+    return dedupeEvents(rows);
+  }
+
   const els = {
     minMag: document.getElementById('minMag'),
     minMagValue: document.getElementById('minMagValue'),
@@ -143,8 +147,9 @@
         v1_id: r.v1_id,
       };
     }).filter(d => d.time && !Number.isNaN(d.time.getTime()));
-    data.sort((a, b) => a.time - b.time);
-    return data;
+    const cleaned = cleanRows(data);
+    cleaned.sort((a, b) => a.time - b.time);
+    return cleaned;
   }
   
   function parseDataFromGeoJSON(geojson) {
@@ -160,6 +165,7 @@
         depth: depth,
         place: props.place,
         region: extractRegion(props.place),
+        v1_id: props.v1_id || props.id || f.id || null,
       };
     }).filter(d => {
       // Filter: must have valid time, magnitude, and depth
@@ -169,8 +175,9 @@
              Number.isFinite(d.mag) &&
              Number.isFinite(d.depth);
     });
-    data.sort((a, b) => a.time - b.time);
-    return data;
+    const cleaned = cleanRows(data);
+    cleaned.sort((a, b) => a.time - b.time);
+    return cleaned;
   }
   
   function parseDataFromJSON(json) {
@@ -204,8 +211,7 @@
     const region = state.region;
     let filtered = state.data.filter(d => d.mag >= minMag);
     if (region && region !== 'All') filtered = filtered.filter(d => d.region === region);
-    const deduped = state.hideDuplicates ? dedupeEvents(filtered) : filtered;
-    return deduped;
+    return cleanRows(filtered);
   }
 
   function fmtTime(d) {
@@ -375,17 +381,18 @@
         place: props.place || 'Unknown location',
         latitude: typeof coords[1] === 'number' ? coords[1] : null,
         longitude: typeof coords[0] === 'number' ? coords[0] : null,
-        v1_id: props.v1_id || props.id || props.src_event_id || null,
+        v1_id: props.v1_id || props.id || f.id || props.src_event_id || null,
       };
     }).filter(Boolean);
-    
-    rows.sort((a, b) => a.time - b.time);
-    return rows;
+
+    const cleaned = cleanRows(rows);
+    cleaned.sort((a, b) => a.time - b.time);
+    return cleaned;
   }
   
   function renderQuickChart(rows) {
     if (!quickEls.chartCanvas || !quickEls.chartContainer) return;
-    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    const viewRows = cleanRows(rows);
     if (!viewRows || viewRows.length === 0) {
       quickEls.chartContainer.style.display = 'none';
       if (quickState.chart) {
@@ -465,7 +472,7 @@
   
   function renderQuickTable(rows) {
     if (!quickEls.tableContainer || !quickEls.tableBody || !quickEls.previewNote) return;
-    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    const viewRows = cleanRows(rows);
     if (!viewRows || viewRows.length === 0) {
       quickEls.tableContainer.style.display = 'none';
       quickEls.tableBody.innerHTML = '';
@@ -497,14 +504,14 @@
   
   function updateQuickActions(rows, url, preset, meta) {
     if (!quickEls.actions || !quickEls.summary || !quickEls.apiLink) return;
-    const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+    const viewRows = cleanRows(rows);
     if (!viewRows || viewRows.length === 0) {
       quickEls.actions.style.display = 'none';
       return;
     }
     quickEls.actions.style.display = 'flex';
     const truncated = meta?.truncated ? ' (limit reached)' : '';
-    quickEls.summary.textContent = `${viewRows.length} events${truncated}${preset ? ` · ${preset.label}` : ''}${state.hideDuplicates ? ' (deduped)' : ''}`;
+    quickEls.summary.textContent = `${viewRows.length} events${truncated}${preset ? ` · ${preset.label}` : ''} (deduped)`;
     quickEls.apiLink.href = url;
     
     [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink, quickEls.clear].forEach(el => {
@@ -531,7 +538,7 @@
   
   function exportQuickData(type) {
     if (!quickState.rows || quickState.rows.length === 0) return;
-    const sourceRows = state.hideDuplicates ? dedupeEvents(quickState.rows) : quickState.rows;
+    const sourceRows = cleanRows(quickState.rows);
     if (!sourceRows.length) return;
     const rows = sourceRows.map(r => ({
       time_utc: r.time_iso,
@@ -703,7 +710,7 @@
           updateQuickActions(rows, url, quickState.preset, meta);
           applyQuickRowsToMain(rows, quickState.preset);
 
-          const viewRows = state.hideDuplicates ? dedupeEvents(rows) : rows;
+          const viewRows = cleanRows(rows);
           const countMsg = viewRows.length ? `${viewRows.length} events loaded${meta.truncated ? ' (limit reached)' : ''}` : 'No events found';
           setCustomStatus(countMsg, viewRows.length === 0);
           setQuickStatus(countMsg, viewRows.length === 0);
@@ -752,7 +759,7 @@
       region: extractRegion(r.place),
       v1_id: r.v1_id,
     }));
-    const finalRows = state.hideDuplicates ? dedupeEvents(mapped) : mapped;
+    const finalRows = cleanRows(mapped);
     // Expand time window to fit query range, but cap at 7 days
     if (finalRows.length > 1) {
       const minTime = finalRows[0].time.getTime();
@@ -871,7 +878,7 @@
 
   function changeQuickPage(delta) {
     if (!quickState.rows.length) return;
-    const rows = state.hideDuplicates ? dedupeEvents(quickState.rows) : quickState.rows;
+    const rows = cleanRows(quickState.rows);
     const totalPages = Math.max(1, Math.ceil(rows.length / quickState.pageSize));
     quickState.page = Math.min(Math.max(0, quickState.page + delta), totalPages - 1);
     renderQuickTable(rows);
@@ -1048,7 +1055,9 @@
         const meta = { truncated: quickState.limit ? (quickState.rows.length >= Number(quickState.limit)) : false };
         updateQuickActions(quickState.rows, quickState.lastUrl, quickState.preset, meta);
       });
-      state.hideDuplicates = els.hideDuplicates.checked;
+      state.hideDuplicates = true;
+      els.hideDuplicates.checked = true;
+      els.hideDuplicates.disabled = true;
     }
   }
 
