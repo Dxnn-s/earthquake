@@ -1,5 +1,5 @@
 /* USGS Earthquake Explorer (Static, Embeddable)
-   - Fetches data from Vercel API (/api/earthquakes) with fallback to USGS CSV
+   - Fetches data from Vercel API (/api/earthquakes) with fallback to local V1 CSV
    - Filters by min magnitude + region
    - Charts Magnitude or Depth over time
    - Works as full page and as /embed (iframe)
@@ -7,7 +7,7 @@
 */
 
 (function () {
-  const USGS_CSV_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.csv';
+  const V1_CSV_URL = '/data/v1_usgs.csv';
   // Default time window for the x-axis (hours)
   const DEFAULT_TIME_WINDOW_HOURS = 24;
   let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
@@ -118,16 +118,31 @@
     return region || 'Unknown';
   }
 
-  function parseDataFromCSV(csvText) {
+  function parseV1Time(value) {
+    if (!value) return null;
+    const s = String(value).trim();
+    if (!s) return null;
+    // Normalize "YYYY-MM-DD HH:MM:SS+00:00" to ISO format.
+    const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+    const t = new Date(normalized);
+    if (!Number.isNaN(t.getTime())) return t;
+    return null;
+  }
+
+  function parseDataFromV1CSV(csvText) {
     const parsed = Papa.parse(csvText, { header: true, dynamicTyping: true });
-    const rows = (parsed.data || []).filter(r => r.time && r.mag != null && r.depth != null);
-    const data = rows.map(r => ({
-      time: new Date(r.time),
-      mag: Number(r.mag),
-      depth: Number(r.depth),
-      place: r.place,
-      region: extractRegion(r.place),
-    })).filter(d => !Number.isNaN(d.time.getTime()));
+    const rows = (parsed.data || []).filter(r => r.time_utc && r.best_mag != null && r.best_depth_km != null);
+    const data = rows.map(r => {
+      const t = parseV1Time(r.time_utc);
+      return {
+        time: t,
+        mag: Number(r.best_mag),
+        depth: Number(r.best_depth_km),
+        place: r.place,
+        region: extractRegion(r.place),
+        v1_id: r.v1_id,
+      };
+    }).filter(d => d.time && !Number.isNaN(d.time.getTime()));
     data.sort((a, b) => a.time - b.time);
     return data;
   }
@@ -1055,16 +1070,16 @@
       const data = await res.json();
       return parseDataFromGeoJSON(data);
     } catch (err) {
-      console.warn('API fetch failed, falling back to USGS CSV:', err);
+      console.warn('API fetch failed, falling back to V1 CSV:', err);
       throw err;
     }
   }
   
   async function loadDataFromCSV() {
-    const res = await fetch(USGS_CSV_URL, { cache: 'no-store' });
+    const res = await fetch(V1_CSV_URL, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const csvText = await res.text();
-    return parseDataFromCSV(csvText);
+    return parseDataFromV1CSV(csvText);
   }
 
   async function init() {
@@ -1078,9 +1093,9 @@
         state.data = await loadDataFromAPI();
         setStatus('Loaded from database');
       } catch (apiErr) {
-        console.log('Falling back to USGS CSV');
+        console.log('Falling back to V1 CSV');
         state.data = await loadDataFromCSV();
-        setStatus('Loaded from USGS (API unavailable)');
+        setStatus('Loaded from cleaned CSV (API unavailable)');
       }
       
       refreshRegionOptions(state.data);
