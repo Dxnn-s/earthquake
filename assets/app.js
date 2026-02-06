@@ -26,7 +26,13 @@
     const output = [];
     (data || []).forEach(d => {
       const t = d.time_iso || (d.time ? d.time.toISOString() : '');
-      const key = d.v1_id ? `id:${d.v1_id}` : `${t}|${d.place || ''}|${Number(d.mag).toFixed(2)}`;
+      const place = (d.place || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+      const lat = Number.isFinite(d.latitude) ? Number(d.latitude).toFixed(4) : '';
+      const lon = Number.isFinite(d.longitude) ? Number(d.longitude).toFixed(4) : '';
+      const mag = Number.isFinite(d.mag) ? Number(d.mag).toFixed(2) : '';
+      const depth = Number.isFinite(d.depth) ? Number(d.depth).toFixed(1) : '';
+      // Prefer a content-based signature so duplicates with different ids still collapse.
+      const key = `${t}|${place}|${mag}|${depth}|${lat}|${lon}`;
       if (seen.has(key)) return;
       seen.add(key);
       output.push(d);
