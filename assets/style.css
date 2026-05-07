@@ -1,11 +1,68 @@
 :root {
   --bg: #0b1220;
   --panel: #121a2b;
-  /* Brighter text for better readability */
+  --surface: #0b1220;
+  --surface-alt: #0f1729;
+  --border: #1b2742;
+  --input-bg: #0f1729;
+  --slider-bg: #152036;
+  --bg-gradient: linear-gradient(180deg, #0b1220 0%, #0d1424 100%);
   --text: #f6f8ff;
   --muted: #c5d2ee;
   --accent: #4ea1ff;
   --grid: #243452;
+}
+
+[data-theme="light"] {
+  --bg: #f0f4f8;
+  --panel: #ffffff;
+  --surface: #edf2f8;
+  --surface-alt: #e4eaf5;
+  --border: #c5d2e6;
+  --input-bg: #ffffff;
+  --slider-bg: #dce6f0;
+  --bg-gradient: linear-gradient(180deg, #f0f4f8 0%, #e8eef7 100%);
+  --text: #1a2744;
+  --muted: #4a5e80;
+  --accent: #2563eb;
+  --grid: #dce4f0;
+}
+
+/* Theme toggle button */
+.theme-toggle-btn {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.theme-toggle-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Chart window slider */
+.chart-window-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chart-window-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chart-window-slider-row input[type=range] {
+  flex: 1;
+  accent-color: var(--accent);
 }
 
 * { box-sizing: border-box; }
@@ -14,14 +71,15 @@ body {
   margin: 0;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
   color: var(--text);
-  background: linear-gradient(180deg, #0b1220 0%, #0d1424 100%);
+  background: var(--bg-gradient);
+  transition: background 0.25s, color 0.25s;
 }
 
 .app-header {
   padding: 24px 16px 0;
   text-align: center;
 }
-.app-header h1 { margin: 0 0 8px; font-size: 24px; font-weight: 800; color: #ffffff; }
+.app-header h1 { margin: 0 0 8px; font-size: 24px; font-weight: 800; color: var(--text); }
 .app-header p { margin: 0; color: var(--muted); }
 
 .controls {
@@ -34,7 +92,7 @@ body {
 }
 .control {
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 14px;
 }
@@ -68,7 +126,7 @@ body {
   margin: 16px auto;
   max-width: 1100px;
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
 }
@@ -113,8 +171,8 @@ body {
 }
 
 .qq-btn {
-  background: #0b1220;
-  border: 1px solid #1b2742;
+  background: var(--surface);
+  border: 1px solid var(--border);
   color: var(--text);
   border-radius: 10px;
   padding: 12px;
@@ -143,9 +201,9 @@ body {
 .qq-custom {
   margin: 14px 0;
   padding: 16px;
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #0b1220;
+  background: var(--surface);
 }
 
 .qq-custom-header h4 {
@@ -267,8 +325,8 @@ body {
 
 .slider-value {
   padding: 4px 10px;
-  background: #152036;
-  border: 1px solid #1b2742;
+  background: var(--slider-bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 12px;
   color: var(--text);
@@ -284,8 +342,8 @@ body {
   padding: 8px 10px;
   margin-top: 4px;
   border-radius: 8px;
-  border: 1px solid #1b2742;
-  background: #0f1729;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
   color: var(--text);
   font-size: 14px;
   transition: border-color 0.15s;
@@ -304,7 +362,7 @@ body {
   gap: 12px;
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid #1b2742;
+  border-top: 1px solid var(--border);
 }
 
 .qq-custom-actions button {
@@ -314,7 +372,7 @@ body {
 .qq-actions {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #1b2742;
+  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -342,7 +400,7 @@ body {
 
 .btn-ghost {
   background: transparent;
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   color: var(--text);
   padding: 6px 12px;
   border-radius: 6px;
@@ -384,8 +442,8 @@ body {
 
 .quick-table {
   margin-top: 12px;
-  background: #0b1220;
-  border: 1px solid #1b2742;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -405,11 +463,11 @@ body {
   padding: 10px;
   text-align: left;
   font-size: 13px;
-  border-bottom: 1px solid #1b2742;
+  border-bottom: 1px solid var(--border);
 }
 
 .quick-table th {
-  background: #0f172a;
+  background: var(--surface-alt);
   color: var(--muted);
   font-weight: 700;
 }
@@ -454,7 +512,7 @@ body {
 
 .dev-tools-btn {
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   color: var(--text);
   padding: 8px 16px;
   border-radius: 6px;
@@ -464,7 +522,7 @@ body {
 }
 
 .dev-tools-btn:hover {
-  background: #1b2742;
+  background: var(--border);
   border-color: var(--accent);
 }
 
@@ -479,7 +537,7 @@ body {
 
 .dev-tools-auth input {
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   color: var(--text);
   padding: 8px 12px;
   border-radius: 6px;
@@ -506,7 +564,7 @@ body {
   margin: 16px auto;
   max-width: 1100px;
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
 }
@@ -517,7 +575,7 @@ body {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #1b2742;
+  border-bottom: 1px solid var(--border);
 }
 
 .dev-tools-header h3 {
@@ -552,8 +610,8 @@ body {
 }
 
 .test-section {
-  background: #0b1220;
-  border: 1px solid #1b2742;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
 }
@@ -579,7 +637,7 @@ body {
 
 .test-btn {
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   color: var(--text);
   padding: 8px 16px;
   border-radius: 6px;
@@ -589,7 +647,7 @@ body {
 }
 
 .test-btn:hover {
-  background: #1b2742;
+  background: var(--border);
   border-color: var(--accent);
 }
 
@@ -625,7 +683,7 @@ body {
 .form-row input,
 .form-row select {
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   color: var(--text);
   padding: 8px 12px;
   border-radius: 6px;
@@ -652,8 +710,8 @@ body {
 }
 
 .test-results {
-  background: #0b1220;
-  border: 1px solid #1b2742;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 12px;
   max-height: 400px;
@@ -724,7 +782,7 @@ body {
   margin: 16px auto;
   max-width: 1100px;
   background: var(--panel);
-  border: 1px solid #1b2742;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
 }
@@ -735,7 +793,7 @@ body {
   align-items: center;
   margin-bottom: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #1b2742;
+  border-bottom: 1px solid var(--border);
 }
 
 .alerts-header h3 {
@@ -753,8 +811,8 @@ body {
 }
 
 .alert-item {
-  background: #0b1220;
-  border: 1px solid #1b2742;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 12px;
   transition: border-color 0.2s;

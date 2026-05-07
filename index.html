@@ -17,7 +17,8 @@
           <h1>USGS Earthquake Data Explorer</h1>
           <p>Automatically updated with the latest data from the USGS.</p>
         </div>
-        <div class="dev-tools-toggle">
+        <div class="dev-tools-toggle" style="display:flex;gap:8px;align-items:center;">
+          <button id="themeToggle" class="theme-toggle-btn">Light Mode</button>
           <button id="devToolsBtn" class="dev-tools-btn">Developer Tools</button>
         </div>
       </div>
@@ -128,6 +129,13 @@
         <div class="radio-group">
           <label><input type="radio" name="chartType" value="mag" checked /> Magnitude over Time</label>
           <label><input type="radio" name="chartType" value="depth" /> Depth over Time</label>
+        </div>
+      </div>
+      <div class="control">
+        <label for="chartWindowSlider">Chart Date Range</label>
+        <div class="slider-row">
+          <input id="chartWindowSlider" type="range" min="1" max="168" step="1" value="24" />
+          <span id="chartWindowDisplay" class="slider-value">Last 24h</span>
         </div>
       </div>
       <div class="control alert-control">

@@ -12,6 +12,74 @@
   const DEFAULT_TIME_WINDOW_HOURS = 24;
   let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
   
+  function getChartColors() {
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+    return {
+      text:         isDark ? '#f6f8ff'                   : '#1a2744',
+      grid:         isDark ? 'rgba(36,52,82,0.6)'        : 'rgba(197,210,230,0.6)',
+      tooltipBg:    isDark ? 'rgba(12,18,34,0.95)'       : 'rgba(255,255,255,0.95)',
+      tooltipBorder:isDark ? '#4ea1ff'                   : '#2563eb',
+      accent:       isDark ? '#4ea1ff'                   : '#2563eb',
+      accentBg:     isDark ? 'rgba(78,161,255,0.1)'      : 'rgba(37,99,235,0.1)',
+      orange:       isDark ? '#ff8c00'                   : '#d97706',
+      orangeBg:     isDark ? 'rgba(255,140,0,0.1)'       : 'rgba(217,119,6,0.1)',
+    };
+  }
+
+  function updateChartTheme() {
+    const c = getChartColors();
+    if (state.chart) {
+      const sc = state.chart.options.scales;
+      if (sc.x) { sc.x.ticks.color = c.text; sc.x.grid.color = c.grid; }
+      if (sc.y) {
+        sc.y.ticks.color = c.text;
+        sc.y.grid.color = c.grid;
+        if (sc.y.title) sc.y.title.color = c.text;
+      }
+      const tp = state.chart.options.plugins.tooltip;
+      tp.backgroundColor = c.tooltipBg;
+      tp.borderColor = c.tooltipBorder;
+      tp.titleColor = c.text;
+      tp.bodyColor = c.text;
+      state.chart.update();
+    }
+    if (quickState.chart) {
+      const sc = quickState.chart.options.scales;
+      if (sc.x) { sc.x.ticks.color = c.text; sc.x.grid.color = c.grid; }
+      if (sc.y) {
+        sc.y.ticks.color = c.accent;
+        sc.y.grid.color = c.grid;
+        if (sc.y.title) sc.y.title.color = c.accent;
+      }
+      if (sc.y1 && sc.y1.title) { sc.y1.ticks.color = c.orange; sc.y1.title.color = c.orange; }
+      const tp = quickState.chart.options.plugins;
+      tp.legend.labels.color = c.text;
+      tp.tooltip.backgroundColor = c.tooltipBg;
+      tp.tooltip.borderColor = c.tooltipBorder;
+      tp.tooltip.titleColor = c.text;
+      tp.tooltip.bodyColor = c.text;
+      quickState.chart.update();
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem('eq-theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', saved);
+    const btn = document.getElementById('themeToggle');
+    if (btn) btn.textContent = saved === 'light' ? 'Dark Mode' : 'Light Mode';
+    const toggleBtn = document.getElementById('themeToggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') || 'dark';
+        const next = current === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        localStorage.setItem('eq-theme', next);
+        toggleBtn.textContent = next === 'light' ? 'Dark Mode' : 'Light Mode';
+        updateChartTheme();
+      });
+    }
+  }
+
   // API endpoint detection
   function getApiEndpoint() {
     const hostname = window.location.hostname;
@@ -406,7 +474,8 @@
     if (quickState.chart) {
       quickState.chart.destroy();
     }
-    
+
+    const c = getChartColors();
     quickState.chart = new Chart(ctx, {
       type: 'line',
       data: {
@@ -414,16 +483,16 @@
           {
             label: 'Magnitude',
             data: viewRows.map(r => ({ x: r.time, y: r.mag, place: r.place, depth: r.depth })),
-            borderColor: 'rgba(78,161,255,1)',
-            backgroundColor: 'rgba(78,161,255,0.1)',
+            borderColor: c.accent,
+            backgroundColor: c.accentBg,
             yAxisID: 'y',
             tension: 0.1,
           },
           {
             label: 'Depth (km)',
             data: viewRows.filter(r => Number.isFinite(r.depth)).map(r => ({ x: r.time, y: r.depth, place: r.place, mag: r.mag })),
-            borderColor: 'rgba(255,140,0,1)',
-            backgroundColor: 'rgba(255,140,0,0.1)',
+            borderColor: c.orange,
+            backgroundColor: c.orangeBg,
             yAxisID: 'y1',
             tension: 0.1,
           }
@@ -437,32 +506,32 @@
           x: {
             type: 'time',
             time: { unit: 'hour', tooltipFormat: 'PP HH:mm' },
-            ticks: { color: '#f6f8ff' },
-            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            ticks: { color: c.text },
+            grid: { color: c.grid },
           },
           y: {
             type: 'linear',
             position: 'left',
-            title: { display: true, text: 'Magnitude', color: '#4ea1ff' },
-            ticks: { color: '#4ea1ff' },
-            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            title: { display: true, text: 'Magnitude', color: c.accent },
+            ticks: { color: c.accent },
+            grid: { color: c.grid },
           },
           y1: {
             type: 'linear',
             position: 'right',
-            title: { display: true, text: 'Depth (km)', color: '#ff8c00' },
-            ticks: { color: '#ff8c00' },
+            title: { display: true, text: 'Depth (km)', color: c.orange },
+            ticks: { color: c.orange },
             grid: { drawOnChartArea: false },
           }
         },
         plugins: {
-          legend: { display: true, labels: { color: '#f6f8ff' } },
+          legend: { display: true, labels: { color: c.text } },
           tooltip: {
-            backgroundColor: 'rgba(12, 18, 34, 0.95)',
-            borderColor: '#4ea1ff',
+            backgroundColor: c.tooltipBg,
+            borderColor: c.tooltipBorder,
             borderWidth: 1,
-            titleColor: '#f6f8ff',
-            bodyColor: '#f6f8ff',
+            titleColor: c.text,
+            bodyColor: c.text,
             callbacks: {
               title: (items) => {
                 const d = items[0]?.raw?.x ? new Date(items[0].raw.x) : null;
@@ -796,12 +865,24 @@
       TIME_WINDOW_HOURS = Math.min(7 * 24, Math.max(DEFAULT_TIME_WINDOW_HOURS, Math.ceil(hoursSpan + 2)));
     }
     state.activeQueryLabel = preset ? preset.label : null;
+    syncChartWindowSlider();
     setMainData(finalRows, preset ? preset.label : 'Quick query');
   }
   
+  function syncChartWindowSlider() {
+    const slider = document.getElementById('chartWindowSlider');
+    const display = document.getElementById('chartWindowDisplay');
+    if (slider) slider.value = String(Math.min(168, Math.max(1, Math.round(TIME_WINDOW_HOURS))));
+    if (display) {
+      const h = Math.round(TIME_WINDOW_HOURS);
+      display.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+    }
+  }
+
   function resetToBaseData() {
     if (!state.baseSaved || !state.baseData.length) return;
     TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
+    syncChartWindowSlider();
     state.activeQueryLabel = null;
     setMainData(cloneDataset(state.baseData), 'Live feed');
   }
@@ -951,6 +1032,7 @@
   function ensureChart() {
     if (state.chart) return state.chart;
     const ctx = els.chartCanvas.getContext('2d');
+    const c = getChartColors();
     state.chart = new Chart(ctx, {
       type: 'bar',
       data: { labels: [], datasets: [] },
@@ -962,7 +1044,7 @@
             type: 'time',
             time: {
               unit: 'hour',
-              tooltipFormat: 'PP HH:mm', // e.g., Jan 2, 2025 13:45
+              tooltipFormat: 'PP HH:mm',
               displayFormats: {
                 hour: 'MMM d, HH:mm',
                 minute: 'MMM d, HH:mm',
@@ -972,22 +1054,21 @@
             ticks: {
               autoSkip: true,
               source: 'auto',
-              // Rotate labels diagonally to improve readability
               minRotation: 45,
               maxRotation: 75,
-              color: '#f6f8ff',
+              color: c.text,
             },
             bounds: 'ticks',
-            grid: { color: 'rgba(36, 52, 82, 0.6)' },
+            grid: { color: c.grid },
           },
           y: {
             beginAtZero: true,
-            grid: { color: 'rgba(36, 52, 82, 0.6)' },
-            ticks: { color: '#f6f8ff' },
+            grid: { color: c.grid },
+            ticks: { color: c.text },
             title: {
               display: true,
               text: '',
-              color: '#f6f8ff',
+              color: c.text,
               font: { weight: 'bold', size: 14 },
             },
           }
@@ -995,11 +1076,11 @@
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: 'rgba(12, 18, 34, 0.95)',
-            borderColor: '#4ea1ff',
+            backgroundColor: c.tooltipBg,
+            borderColor: c.tooltipBorder,
             borderWidth: 1,
-            titleColor: '#f6f8ff',
-            bodyColor: '#f6f8ff',
+            titleColor: c.text,
+            bodyColor: c.text,
             callbacks: {
               title: (items) => {
                 const it = items[0];
@@ -1088,6 +1169,18 @@
       state.chartType = e.target.value;
       updateChart();
     }));
+    const chartWindowSlider = document.getElementById('chartWindowSlider');
+    const chartWindowDisplay = document.getElementById('chartWindowDisplay');
+    if (chartWindowSlider && chartWindowDisplay) {
+      const syncWindow = () => {
+        const h = parseInt(chartWindowSlider.value, 10);
+        TIME_WINDOW_HOURS = h;
+        chartWindowDisplay.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+        updateChart();
+      };
+      chartWindowSlider.addEventListener('input', syncWindow);
+    }
+
     if (els.hideDuplicates) {
       els.hideDuplicates.addEventListener('change', (e) => {
         state.hideDuplicates = e.target.checked;
@@ -1135,6 +1228,7 @@
   }
 
   async function init() {
+    initTheme();
     initQuickQueries();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
@@ -1584,8 +1678,7 @@
     
     function addAlertToStorage(alert) {
       const alerts = getStoredAlerts();
-      // Check if alert already exists (by v1_id and threshold)
-      const exists = alerts.some(a => a.v1_id === alert.v1_id && a.threshold === alert.threshold);
+      const exists = alerts.some(a => String(a.v1_id) === String(alert.v1_id));
       if (!exists) {
         alerts.unshift(alert);
         saveAlertsToStorage(alerts);
@@ -1635,42 +1728,52 @@
     async function checkForNewAlerts() {
       const settings = getAlertSettings();
       if (!settings.enabled) return;
-      
+
+      const storedAlerts = getStoredAlerts();
+      const storedIds = new Set(storedAlerts.map(a => String(a.v1_id)));
+
+      // Check live data first (always works, no API needed)
+      const liveAbove = (state.data || []).filter(d =>
+        Number.isFinite(d.mag) && d.mag >= settings.threshold && d.v1_id
+      );
+      liveAbove.forEach(d => {
+        if (!storedIds.has(String(d.v1_id))) {
+          const alertObj = {
+            v1_id: d.v1_id,
+            fired_at: d.time?.toISOString(),
+            time_utc: d.time?.toISOString(),
+            best_mag: d.mag,
+            best_depth_km: d.depth,
+            place: d.place,
+          };
+          if (addAlertToStorage(alertObj)) {
+            showNotification(alertObj);
+            storedIds.add(String(d.v1_id));
+          }
+        }
+      });
+
+      // Also try DB endpoint for cross-session history
       try {
-        if (alertsStatus) alertsStatus.textContent = 'Checking…';
+        if (alertsStatus) alertsStatus.textContent = 'Checking server…';
         const endpoint = getAlertsEndpoint();
-        const params = new URLSearchParams({
-          limit: '50',
-          threshold: settings.threshold.toString(),
-        });
-        
+        const params = new URLSearchParams({ limit: '50', threshold: settings.threshold.toString() });
         const res = await fetch(`${endpoint}?${params}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        
-        const alerts = await res.json();
-        if (alertsStatus) alertsStatus.textContent = `Loaded ${alerts.length} from server (threshold ≥ ${settings.threshold})`;
-        const storedAlerts = getStoredAlerts();
-        const storedIds = new Set(storedAlerts.map(a => `${a.v1_id}-${a.threshold}`));
-        
-        // Find new alerts
-        const newAlerts = alerts.filter(alert => {
-          const id = `${alert.v1_id}-${alert.threshold}`;
-          return !storedIds.has(id);
-        });
-        
-        // Add new alerts and show notifications
-        newAlerts.forEach(alert => {
-          if (addAlertToStorage(alert)) {
-            showNotification(alert);
+        const dbAlerts = await res.json();
+        dbAlerts.forEach(alert => {
+          if (!storedIds.has(String(alert.v1_id))) {
+            if (addAlertToStorage(alert)) showNotification(alert);
           }
         });
-        
-        // Update display
-        displayAlerts();
+        const count = liveAbove.length + dbAlerts.length;
+        if (alertsStatus) alertsStatus.textContent = `${count} event(s) ≥ M${settings.threshold}`;
       } catch (err) {
-        console.error('Failed to check for alerts:', err);
-        if (alertsStatus) alertsStatus.textContent = 'Server unavailable, showing local history';
+        console.error('Failed to check server alerts:', err);
+        if (alertsStatus) alertsStatus.textContent = `${liveAbove.length} event(s) from live data`;
       }
+
+      displayAlerts();
     }
     
     async function loadDatabaseAlerts() {
@@ -1711,45 +1814,67 @@
     
     async function displayAlerts() {
       const settings = getAlertSettings();
-      
-      // Always show alerts section if enabled, even if empty
+
       if (!settings.enabled) {
         alertsSection.style.display = 'none';
         return;
       }
-      
+
       alertsSection.style.display = 'block';
       alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">Loading alerts...</div>';
-      
-      // Load alerts from database and local storage
+
+      // Load from DB/localStorage
       let alerts = await loadDatabaseAlerts();
-      if (settings?.threshold) {
-        alerts = alerts.filter(a => (a.threshold || 0) >= settings.threshold);
-      }
-      
+
+      // Also scan currently-loaded earthquake data for events above threshold
+      const dataAlerts = (state.data || [])
+        .filter(d => Number.isFinite(d.mag) && d.mag >= settings.threshold)
+        .map(d => ({
+          v1_id: d.v1_id || `local-${d.time?.toISOString()}`,
+          fired_at: d.time?.toISOString(),
+          time_utc: d.time?.toISOString(),
+          best_mag: d.mag,
+          best_depth_km: d.depth,
+          place: d.place,
+          _source: 'Live data',
+        }));
+
+      // Merge: add data-derived alerts not already present by v1_id
+      const existingIds = new Set(alerts.map(a => String(a.v1_id)));
+      dataAlerts.forEach(da => {
+        if (!existingIds.has(String(da.v1_id))) {
+          alerts.push(da);
+        }
+      });
+
+      // Filter by current magnitude threshold
+      alerts = alerts.filter(a => Number(a.best_mag) >= settings.threshold);
+
+      // Sort newest first
+      alerts.sort((a, b) => new Date(b.fired_at || b.time_utc || 0) - new Date(a.fired_at || a.time_utc || 0));
+
       if (alerts.length === 0) {
-        alertsList.innerHTML = '<div style="padding: 12px; color: var(--muted);">No alerts yet. Alerts will appear here when earthquakes exceed your threshold.</div>';
+        alertsList.innerHTML = `<div style="padding: 12px; color: var(--muted);">No earthquakes above M${settings.threshold} found. Try lowering the threshold.</div>`;
         return;
       }
-      
+
       alertsList.innerHTML = '';
-      
+
       alerts.forEach(alert => {
         const div = document.createElement('div');
         div.className = 'alert-item';
         const time = new Date(alert.fired_at || alert.time_utc);
-        const source = alert.fired_at ? 'Database' : 'Local';
+        const source = alert._source || (alert.fired_at ? 'Database' : 'Local');
+        const depth = Number.isFinite(Number(alert.best_depth_km))
+          ? `${Number(alert.best_depth_km).toFixed(1)} km`
+          : '?';
         div.innerHTML = `
           <div class="alert-header">
-            <span class="alert-magnitude">M ${alert.best_mag || '?'}</span>
+            <span class="alert-magnitude">M ${alert.best_mag != null ? Number(alert.best_mag).toFixed(1) : '?'}</span>
             <span class="alert-time">${time.toLocaleString()}</span>
           </div>
           <div class="alert-place">${alert.place || 'Unknown location'}</div>
-          <div class="alert-details">
-            Depth: ${alert.best_depth_km || '?'} km • 
-            Threshold: ${alert.threshold} • 
-            Source: ${source}
-          </div>
+          <div class="alert-details">Depth: ${depth} · Source: ${source}</div>
         `;
         alertsList.appendChild(div);
       });
@@ -1812,7 +1937,10 @@
         const settings = getAlertSettings();
         settings.threshold = parseFloat(alertThreshold.value) || 5.0;
         saveAlertSettingsToStorage(settings);
-        alert('Alert settings saved!');
+        const orig = saveAlertSettings.textContent;
+        saveAlertSettings.textContent = 'Saved!';
+        saveAlertSettings.disabled = true;
+        setTimeout(() => { saveAlertSettings.textContent = orig; saveAlertSettings.disabled = false; }, 2000);
         startAlertChecking();
         displayAlerts();
       });
