@@ -74,3 +74,18 @@ CREATE TABLE IF NOT EXISTS alerts_fired (
     fired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (v1_id, threshold)
 );
+
+-- Row Level Security
+-- Direct postgres connections (worker, API) run as superuser and bypass RLS.
+-- Supabase REST API with anon key is blocked except for SELECT on earthquake_clusters_v1.
+ALTER TABLE v0_raw                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE earthquakes_v0        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE earthquake_clusters_v1 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE v1_membership         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alerts_fired          ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY IF NOT EXISTS "anon_select_clusters"
+    ON earthquake_clusters_v1
+    FOR SELECT
+    TO anon
+    USING (true);
