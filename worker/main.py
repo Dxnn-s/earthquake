@@ -4,8 +4,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import smtplib
 import time
 import uuid
+from email.mime.text import MIMEText
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -25,6 +27,62 @@ RELAXED_MAG_DIFF = float(os.getenv("DEDUP_RELAXED_MAG_DIFF", "0.3"))
 SEARCH_TIME_WINDOW_S = max(RELAXED_TIME_S, 60)
 ALERT_MAG_THRESHOLD = float(os.getenv("ALERT_MAG_THRESHOLD", "5.5"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")
+
+# Storage alert settings
+DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER")
+SMTP_PASS = os.getenv("SMTP_PASS")
+STORAGE_ALERT_EMAIL = os.getenv("STORAGE_ALERT_EMAIL")
+_STORAGE_ALERT_INTERVAL_H = 6
+
+_last_storage_alert: Optional[dt.datetime] = None
+
+
+def _send_storage_email(used_mb: float, warn_mb: float) -> None:
+    if not SMTP_USER or not SMTP_PASS or not STORAGE_ALERT_EMAIL:
+        print("[storage] SMTP not configured — set SMTP_USER, SMTP_PASS, STORAGE_ALERT_EMAIL to enable email alerts.")
+        return
+    subject = f"[Earthquake DB] Storage warning: {used_mb:.0f} MB used"
+    body = (
+        f"Your Supabase database is using {used_mb:.1f} MB, "
+        f"which has exceeded the warning threshold of {warn_mb:.0f} MB.\n\n"
+        f"Review your usage at https://supabase.com/dashboard to avoid unexpected per-GB charges."
+    )
+    msg = MIMEText(body)
+    msg["Subject"] = subject
+    msg["From"] = SMTP_USER
+    msg["To"] = STORAGE_ALERT_EMAIL
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as smtp:
+            smtp.starttls()
+            smtp.login(SMTP_USER, SMTP_PASS)
+            smtp.sendmail(SMTP_USER, [STORAGE_ALERT_EMAIL], msg.as_string())
+        print(f"[storage] Alert email sent to {STORAGE_ALERT_EMAIL} ({used_mb:.1f} MB used)")
+    except Exception as exc:
+        print(f"[storage] Failed to send alert email: {exc}")
+
+
+def check_db_storage() -> None:
+    global _last_storage_alert
+    now = dt.datetime.now(tz=dt.timezone.utc)
+    if _last_storage_alert and (now - _last_storage_alert).total_seconds() < _STORAGE_ALERT_INTERVAL_H * 3600:
+        return
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_database_size(current_database()) AS size_bytes")
+                row = cur.fetchone()
+                if row is None:
+                    return
+                size_mb = row["size_bytes"] / (1024 * 1024)
+        print(f"[storage] {size_mb:.1f} MB used (warn at {DB_STORAGE_WARN_MB:.0f} MB)")
+        if size_mb >= DB_STORAGE_WARN_MB:
+            _send_storage_email(size_mb, DB_STORAGE_WARN_MB)
+            _last_storage_alert = now
+    except Exception as exc:
+        print(f"[storage] Failed to check DB size: {exc}")
 
 
 def parse_millis_timestamp(value: Optional[float]) -> Optional[dt.datetime]:
@@ -487,6 +545,7 @@ def main() -> None:
     while True:
         try:
             ingest_once()
+            check_db_storage()
         except Exception as exc:
             import traceback
 

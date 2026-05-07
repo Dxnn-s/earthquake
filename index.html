@@ -180,62 +180,97 @@
       <div id="quickCustomBuilder" class="qq-custom">
         <div class="qq-custom-header">
           <h4>Custom Query Builder</h4>
-          <p class="muted">Pick a time window, minimum magnitude, optional location, and click run.</p>
+          <p class="muted">Adjust the filters below and click Run to query the database.</p>
         </div>
         <div class="qq-custom-grid">
-          <label>
-            Time window (hours, rolling)
-            <input type="number" id="customLookback" min="1" max="168" step="1" value="48" />
-          </label>
-          <label>
-            Magnitude range (min / max)
-            <input type="number" id="customMinMag" min="0" max="9" step="0.1" value="3.5" placeholder="Min magnitude" />
-            <input type="number" id="customMaxMag" min="0" max="9" step="0.1" value="9" placeholder="Max magnitude" />
-          </label>
-          <label>
-            Result limit (1-2000)
-            <input type="number" id="customLimit" min="10" max="2000" step="10" value="400" />
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="customUseDates" />
-            Use custom date/time instead of a rolling window
-          </label>
-          <div id="customDatesWrap" style="display: none;">
-            <div class="form-row">
-              <label style="flex:1;">
+
+          <div class="qq-field">
+            <label for="customLookback">Time window</label>
+            <p class="field-hint">How far back to search (rolling from now)</p>
+            <div class="slider-row">
+              <input type="range" id="customLookback" min="1" max="168" step="1" value="48" />
+              <span class="slider-value" id="customLookbackDisplay">Last 48h</span>
+            </div>
+          </div>
+
+          <div class="qq-field">
+            <label>Magnitude range</label>
+            <p class="field-hint">Filter by minimum and maximum magnitude (0–9)</p>
+            <div class="mag-range-row">
+              <div>
+                <span class="input-label">Min</span>
+                <input type="number" id="customMinMag" min="0" max="9" step="0.1" value="3.5" />
+              </div>
+              <span class="mag-sep">–</span>
+              <div>
+                <span class="input-label">Max</span>
+                <input type="number" id="customMaxMag" min="0" max="9" step="0.1" value="9" />
+              </div>
+            </div>
+          </div>
+
+          <div class="qq-field">
+            <label for="customLimit">Result limit</label>
+            <p class="field-hint">Maximum number of events to return</p>
+            <div class="slider-row">
+              <input type="range" id="customLimit" min="10" max="2000" step="10" value="400" />
+              <span class="slider-value" id="customLimitDisplay">400 events</span>
+            </div>
+          </div>
+
+          <div class="qq-field qq-field-full">
+            <label class="checkbox-row">
+              <input type="checkbox" id="customUseDates" />
+              <span>Use a specific date range instead of a rolling window</span>
+            </label>
+            <div id="customDatesWrap" style="display: none;" class="date-range-row">
+              <label>
                 Start (UTC)
                 <input type="datetime-local" id="customStart" />
               </label>
-              <label style="flex:1;">
+              <label>
                 End (UTC)
                 <input type="datetime-local" id="customEnd" />
               </label>
             </div>
           </div>
-          <label>
-            Location filter
+
+          <div class="qq-field">
+            <label for="customLocationMode">Location filter</label>
+            <p class="field-hint">Optionally restrict results to a region</p>
             <select id="customLocationMode">
-              <option value="none">No location filter</option>
-              <option value="geolocate">Use my location</option>
+              <option value="none">Worldwide — no filter</option>
+              <option value="geolocate">Near my current location</option>
               <option value="na">North America</option>
-              <option value="apac">Asia-Pacific</option>
+              <option value="apac">Asia-Pacific (Tokyo region)</option>
               <option value="custom">Custom coordinates</option>
             </select>
-          </label>
-          <label id="customCoordsWrap" style="display: none;">
-            Custom lat/lon
-            <div class="form-row">
-              <input type="number" id="customLat" step="0.01" placeholder="Latitude" />
-              <input type="number" id="customLon" step="0.01" placeholder="Longitude" />
+          </div>
+
+          <div id="customCoordsWrap" class="qq-field" style="display: none;">
+            <label>Custom coordinates</label>
+            <p class="field-hint">Enter the center point for your radius search</p>
+            <div class="coord-row">
+              <div>
+                <span class="input-label">Latitude</span>
+                <input type="number" id="customLat" step="0.01" placeholder="e.g. 34.05" />
+              </div>
+              <div>
+                <span class="input-label">Longitude</span>
+                <input type="number" id="customLon" step="0.01" placeholder="e.g. -118.24" />
+              </div>
             </div>
-          </label>
-          <label id="customRadiusWrap" style="display: none;">
-            Radius (km)
+          </div>
+
+          <div id="customRadiusWrap" class="qq-field" style="display: none;">
+            <label for="customRadius">Search radius (km)</label>
+            <p class="field-hint">Distance from the center point</p>
             <input type="number" id="customRadius" min="10" max="5000" step="10" value="500" />
-          </label>
+          </div>
+
         </div>
         <div class="qq-custom-actions">
-          <button id="customRun" class="test-btn primary">Run Custom Query</button>
+          <button id="customRun" class="test-btn primary">Run Query</button>
           <span id="customStatus" class="muted"></span>
         </div>
       </div>

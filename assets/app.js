@@ -174,33 +174,27 @@
         v1_id: props.v1_id || props.id || f.id || null,
       };
     }).filter(d => {
-      // Filter: must have valid time, magnitude, and depth
-      return !Number.isNaN(d.time.getTime()) && 
-             d.mag != null && 
-             d.depth != null &&
-             Number.isFinite(d.mag) &&
-             Number.isFinite(d.depth);
+      return !Number.isNaN(d.time.getTime()) &&
+             d.mag != null &&
+             Number.isFinite(d.mag);
     });
     const cleaned = cleanRows(data);
     cleaned.sort((a, b) => a.time - b.time);
     return cleaned;
   }
-  
+
   function parseDataFromJSON(json) {
     const rows = json.data || [];
     const data = rows.map(r => ({
       time: new Date(r.time_utc),
       mag: r.best_mag != null ? Number(r.best_mag) : null,
       depth: r.best_depth_km != null ? Number(r.best_depth_km) : null,
-      place: r.place,
+      place: r.place || 'Unknown location',
       region: extractRegion(r.place),
     })).filter(d => {
-      // Filter: must have valid time, magnitude, and depth
-      return !Number.isNaN(d.time.getTime()) && 
-             d.mag != null && 
-             d.depth != null &&
-             Number.isFinite(d.mag) &&
-             Number.isFinite(d.depth);
+      return !Number.isNaN(d.time.getTime()) &&
+             d.mag != null &&
+             Number.isFinite(d.mag);
     });
     data.sort((a, b) => a.time - b.time);
     return data;
@@ -378,12 +372,11 @@
       const depthVal = props.best_depth_km != null ? props.best_depth_km : (props.depth_km != null ? props.depth_km : props.depth);
       if (!t || Number.isNaN(t.getTime())) return null;
       if (magVal == null || !Number.isFinite(Number(magVal))) return null;
-      if (depthVal == null || !Number.isFinite(Number(depthVal))) return null;
       return {
         time: t,
         time_iso: t.toISOString(),
         mag: Number(magVal),
-        depth: Number(depthVal),
+        depth: depthVal != null && Number.isFinite(Number(depthVal)) ? Number(depthVal) : null,
         place: props.place || 'Unknown location',
         latitude: typeof coords[1] === 'number' ? coords[1] : null,
         longitude: typeof coords[0] === 'number' ? coords[0] : null,
@@ -420,7 +413,7 @@
         datasets: [
           {
             label: 'Magnitude',
-            data: viewRows.map(r => ({ x: r.time, y: r.mag })),
+            data: viewRows.map(r => ({ x: r.time, y: r.mag, place: r.place, depth: r.depth })),
             borderColor: 'rgba(78,161,255,1)',
             backgroundColor: 'rgba(78,161,255,0.1)',
             yAxisID: 'y',
@@ -428,7 +421,7 @@
           },
           {
             label: 'Depth (km)',
-            data: viewRows.map(r => ({ x: r.time, y: r.depth })),
+            data: viewRows.filter(r => Number.isFinite(r.depth)).map(r => ({ x: r.time, y: r.depth, place: r.place, mag: r.mag })),
             borderColor: 'rgba(255,140,0,1)',
             backgroundColor: 'rgba(255,140,0,0.1)',
             yAxisID: 'y1',
@@ -470,6 +463,16 @@
             borderWidth: 1,
             titleColor: '#f6f8ff',
             bodyColor: '#f6f8ff',
+            callbacks: {
+              title: (items) => {
+                const d = items[0]?.raw?.x ? new Date(items[0].raw.x) : null;
+                return d ? fmtTime(d) : '';
+              },
+              afterBody: (items) => {
+                const place = items[0]?.raw?.place;
+                return place ? [`Location: ${place}`] : [];
+              },
+            },
           },
         },
       },
@@ -495,10 +498,10 @@
       const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '—';
       const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '—';
       return `<tr>
-        <td>${r.time.toISOString()}</td>
+        <td>${fmtTime(r.time)}</td>
         <td>${mag}</td>
         <td>${depth}</td>
-        <td>${r.place}</td>
+        <td>${r.place || '—'}</td>
       </tr>`;
     }).join('');
     const showing = `${startIdx + 1}-${Math.min(startIdx + preview.length, viewRows.length)}`;
@@ -641,7 +644,26 @@
       });
     }
     
-    setCustomStatus('Pick sliders or presets, then Run.');
+    // Sync lookback slider display
+    const lookbackDisplay = customEls.container.querySelector('#customLookbackDisplay');
+    if (customEls.lookback && lookbackDisplay) {
+      const syncLookback = () => {
+        const h = parseInt(customEls.lookback.value, 10);
+        lookbackDisplay.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+      };
+      customEls.lookback.addEventListener('input', syncLookback);
+      syncLookback();
+    }
+
+    // Sync limit slider display
+    const limitDisplay = customEls.container.querySelector('#customLimitDisplay');
+    if (customEls.limit && limitDisplay) {
+      const syncLimit = () => { limitDisplay.textContent = `${customEls.limit.value} events`; };
+      customEls.limit.addEventListener('input', syncLimit);
+      syncLimit();
+    }
+
+    setCustomStatus('Adjust the filters below, then click Run.');
 
     if (customEls.runBtn) {
       customEls.runBtn.addEventListener('click', async () => {
@@ -891,8 +913,8 @@
   }
 
   function buildDataset(data) {
-    const points = data.map(d => ({ x: d.time, y: state.chartType === 'mag' ? d.mag : d.depth }));
     if (state.chartType === 'mag') {
+      const points = data.map(d => ({ x: d.time, y: d.mag, place: d.place, depth: d.depth }));
       return {
         datasets: [{
           label: 'Magnitude',
@@ -907,6 +929,9 @@
         yTitle: 'Magnitude',
       };
     } else {
+      const points = data
+        .filter(d => Number.isFinite(d.depth))
+        .map(d => ({ x: d.time, y: d.depth, place: d.place, mag: d.mag }));
       return {
         datasets: [{
           label: 'Depth (km)',
@@ -987,6 +1012,18 @@
                 const y = typeof yVal === 'number' ? yVal : Number(yVal);
                 const formatted = Number.isFinite(y) ? y.toFixed(1) : String(yVal);
                 return state.chartType === 'mag' ? `Magnitude: ${formatted}` : `Depth: ${formatted} km`;
+              },
+              afterLabel: item => {
+                const v = item.raw;
+                if (typeof v !== 'object' || !v) return [];
+                const lines = [];
+                if (state.chartType === 'mag' && Number.isFinite(v.depth)) {
+                  lines.push(`Depth: ${v.depth.toFixed(1)} km`);
+                } else if (state.chartType === 'depth' && Number.isFinite(v.mag)) {
+                  lines.push(`Magnitude: ${v.mag.toFixed(1)}`);
+                }
+                if (v.place) lines.push(`Location: ${v.place}`);
+                return lines;
               },
             }
           }
