@@ -1460,7 +1460,8 @@
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');
       
-      // Try API first, then local CSVs, then the public USGS feed.
+      // Try API first, then generated CSV, then the live public USGS feed.
+      // The bundled CSV is only a final offline fallback because it can be stale.
       try {
         state.data = await loadDataFromAPI();
         setStatus('Loaded from database');
@@ -1470,14 +1471,14 @@
           state.data = await loadDataFromCSV();
           setStatus('Loaded from cleaned CSV (API unavailable)');
         } catch (v1CsvErr) {
-          console.log('V1 CSV unavailable, trying bundled USGS CSV', v1CsvErr);
+          console.log('V1 CSV unavailable, trying live USGS feed', v1CsvErr);
           try {
-            state.data = await loadDataFromLegacyCSV();
-            setStatus('Loaded from bundled USGS CSV');
-          } catch (legacyCsvErr) {
-            console.log('Bundled CSV unavailable, trying live USGS feed', legacyCsvErr);
             state.data = await loadDataFromUSGSFeed();
             setStatus('Loaded from live USGS feed');
+          } catch (usgsErr) {
+            console.log('Live USGS feed unavailable, trying bundled CSV', usgsErr);
+            state.data = await loadDataFromLegacyCSV();
+            setStatus('Loaded from bundled sample CSV; live sources unavailable');
           }
         }
       }
