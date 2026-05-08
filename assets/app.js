@@ -119,6 +119,8 @@
     chartCanvas: document.getElementById('chart'),
     status: document.getElementById('status'),
     freshness: document.getElementById('dataFreshness'),
+    map: document.getElementById('earthquakeMap'),
+    mapStatus: document.getElementById('mapStatus'),
     hideDuplicates: document.getElementById('hideDuplicates'),
   };
   
@@ -170,6 +172,9 @@
     region: 'All',
     chartType: 'mag',
     chart: null,
+    map: null,
+    mapLayer: null,
+    mapFitted: false,
     baseData: [],
     baseSaved: false,
     activeQueryLabel: null,
@@ -250,6 +255,8 @@
         region: extractRegion(r.place),
         v1_id: r.v1_id,
         lastUpdated: parseV1Time(r.last_updated),
+        latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
+        longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
       };
     }).filter(d => d.time && !Number.isNaN(d.time.getTime()));
     const cleaned = cleanRows(data);
@@ -272,6 +279,8 @@
         region: extractRegion(props.place),
         v1_id: props.v1_id || props.id || f.id || null,
         lastUpdated: parseV1Time(props.last_updated),
+        latitude: Number.isFinite(Number(f.geometry?.coordinates?.[1])) ? Number(f.geometry.coordinates[1]) : null,
+        longitude: Number.isFinite(Number(f.geometry?.coordinates?.[0])) ? Number(f.geometry.coordinates[0]) : null,
       };
     }).filter(d => {
       return !Number.isNaN(d.time.getTime()) &&
@@ -292,6 +301,8 @@
       place: r.place || 'Unknown location',
       region: extractRegion(r.place),
       lastUpdated: parseV1Time(r.last_updated),
+      latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
+      longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
     })).filter(d => {
       return !Number.isNaN(d.time.getTime()) &&
              d.mag != null &&
@@ -322,12 +333,23 @@
       hour: '2-digit', minute: '2-digit', hour12: false,
     });
   }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
   
   function cloneDataset(data) {
     return (data || []).map(d => ({
       ...d,
       time: new Date(d.time),
       lastUpdated: d.lastUpdated ? new Date(d.lastUpdated) : null,
+      latitude: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : null,
+      longitude: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : null,
     }));
   }
   
@@ -481,8 +503,8 @@
         mag: Number(magVal),
         depth: depthVal != null && Number.isFinite(Number(depthVal)) ? Number(depthVal) : null,
         place: props.place || 'Unknown location',
-        latitude: typeof coords[1] === 'number' ? coords[1] : null,
-        longitude: typeof coords[0] === 'number' ? coords[0] : null,
+        latitude: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
+        longitude: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
         v1_id: props.v1_id || props.id || f.id || props.src_event_id || null,
         lastUpdated: parseV1Time(props.last_updated || props.updated_src),
       };
@@ -1150,6 +1172,76 @@
     return state.chart;
   }
 
+  function markerColor(mag) {
+    if (mag >= 7) return '#dc2626';
+    if (mag >= 6) return '#ea580c';
+    if (mag >= 5) return '#f59e0b';
+    if (mag >= 3) return '#2563eb';
+    return '#10b981';
+  }
+
+  function ensureMap() {
+    if (!els.map || typeof L === 'undefined') return null;
+    if (state.map) return state.map;
+    state.map = L.map(els.map, {
+      worldCopyJump: true,
+      scrollWheelZoom: false,
+    }).setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(state.map);
+    state.mapLayer = L.layerGroup().addTo(state.map);
+    return state.map;
+  }
+
+  function updateMap(rows) {
+    const map = ensureMap();
+    if (!map || !state.mapLayer) {
+      if (els.mapStatus) els.mapStatus.textContent = 'Map unavailable';
+      return;
+    }
+    state.mapLayer.clearLayers();
+    const mappedRows = (rows || []).filter(d =>
+      Number.isFinite(Number(d.latitude)) &&
+      Number.isFinite(Number(d.longitude))
+    );
+    if (els.mapStatus) {
+      els.mapStatus.textContent = mappedRows.length
+        ? `${mappedRows.length} mapped event${mappedRows.length === 1 ? '' : 's'}`
+        : 'No mappable events';
+    }
+    const bounds = [];
+    mappedRows.forEach(d => {
+      const lat = Number(d.latitude);
+      const lon = Number(d.longitude);
+      const mag = Number.isFinite(Number(d.mag)) ? Number(d.mag) : 0;
+      const radius = Math.max(6, Math.min(22, 5 + mag * 2));
+      const marker = L.circleMarker([lat, lon], {
+        radius,
+        className: 'quake-marker',
+        color: '#ffffff',
+        weight: 1,
+        fillColor: markerColor(mag),
+        fillOpacity: 0.78,
+      });
+      marker.bindPopup(`
+        <div class="quake-popup">
+          <strong>M ${Number.isFinite(mag) ? mag.toFixed(1) : '?'} ${escapeHtml(d.place || 'Unknown location')}</strong>
+          <div>${escapeHtml(fmtTime(d.time))}</div>
+          <div>Depth: ${Number.isFinite(Number(d.depth)) ? `${Number(d.depth).toFixed(1)} km` : '?'}</div>
+        </div>
+      `);
+      marker.addTo(state.mapLayer);
+      bounds.push([lat, lon]);
+    });
+    setTimeout(() => map.invalidateSize(), 0);
+    if (bounds.length && !state.mapFitted) {
+      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
+      state.mapFitted = true;
+    }
+  }
+
   function updateChart() {
     const filtered = filterData();
     setStatus(filtered.length ? '' : 'No data matches your filters.');
@@ -1169,6 +1261,7 @@
     chart.data.labels = [];
     chart.data.datasets = ds.datasets;
     chart.update();
+    updateMap(filtered);
   }
 
   function applyEmbedParams() {
