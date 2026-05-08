@@ -7,7 +7,9 @@
 */
 
 (function () {
-  const V1_CSV_URL = '/data/v1_usgs.csv';
+  const V1_CSV_URL = 'data/v1_usgs.csv';
+  const LEGACY_USGS_CSV_URL = '2.5_day.csv';
+  const LIVE_USGS_GEOJSON_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
   // Default time window for the x-axis (hours)
   const DEFAULT_TIME_WINDOW_HOURS = 24;
   let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
@@ -267,6 +269,28 @@
     cleaned.sort((a, b) => a.time - b.time);
     return cleaned;
   }
+
+  function parseDataFromUSGSCSV(csvText) {
+    const parsed = Papa.parse(csvText, { header: true, dynamicTyping: true });
+    const rows = (parsed.data || []).filter(r => r.time && r.mag != null && r.latitude != null && r.longitude != null);
+    const data = rows.map(r => {
+      const t = parseV1Time(r.time);
+      return {
+        time: t,
+        mag: Number(r.mag),
+        depth: r.depth != null ? Number(r.depth) : null,
+        place: r.place || 'Unknown location',
+        region: extractRegion(r.place),
+        v1_id: r.id || null,
+        lastUpdated: parseV1Time(r.updated),
+        latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
+        longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
+      };
+    }).filter(d => d.time && !Number.isNaN(d.time.getTime()) && Number.isFinite(d.mag));
+    const cleaned = cleanRows(data);
+    cleaned.sort((a, b) => a.time - b.time);
+    return cleaned;
+  }
   
   function parseDataFromGeoJSON(geojson) {
     const features = geojson.features || [];
@@ -291,6 +315,29 @@
              d.mag != null &&
              Number.isFinite(d.mag);
     });
+    const cleaned = cleanRows(data);
+    cleaned.sort((a, b) => a.time - b.time);
+    return cleaned;
+  }
+
+  function parseDataFromUSGSGeoJSON(geojson) {
+    const features = geojson.features || [];
+    const data = features.map(f => {
+      const props = f.properties || {};
+      const coords = Array.isArray(f.geometry?.coordinates) ? f.geometry.coordinates : [];
+      const t = props.time ? new Date(props.time) : null;
+      return {
+        time: t,
+        mag: props.mag != null ? Number(props.mag) : null,
+        depth: coords[2] != null ? Number(coords[2]) : null,
+        place: props.place || 'Unknown location',
+        region: extractRegion(props.place),
+        v1_id: f.id || props.code || null,
+        lastUpdated: props.updated ? new Date(props.updated) : null,
+        latitude: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
+        longitude: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
+      };
+    }).filter(d => d.time && !Number.isNaN(d.time.getTime()) && Number.isFinite(d.mag));
     const cleaned = cleanRows(data);
     cleaned.sort((a, b) => a.time - b.time);
     return cleaned;
@@ -1392,6 +1439,20 @@
     return parseDataFromV1CSV(csvText);
   }
 
+  async function loadDataFromLegacyCSV() {
+    const res = await fetch(LEGACY_USGS_CSV_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const csvText = await res.text();
+    return parseDataFromUSGSCSV(csvText);
+  }
+
+  async function loadDataFromUSGSFeed() {
+    const res = await fetch(LIVE_USGS_GEOJSON_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return parseDataFromUSGSGeoJSON(data);
+  }
+
   async function init() {
     initTheme();
     initQuickQueries();
@@ -1399,14 +1460,26 @@
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');
       
-      // Try API first, fallback to CSV
+      // Try API first, then local CSVs, then the public USGS feed.
       try {
         state.data = await loadDataFromAPI();
         setStatus('Loaded from database');
       } catch (apiErr) {
-        console.log('Falling back to V1 CSV');
-        state.data = await loadDataFromCSV();
-        setStatus('Loaded from cleaned CSV (API unavailable)');
+        console.log('API unavailable, trying V1 CSV', apiErr);
+        try {
+          state.data = await loadDataFromCSV();
+          setStatus('Loaded from cleaned CSV (API unavailable)');
+        } catch (v1CsvErr) {
+          console.log('V1 CSV unavailable, trying bundled USGS CSV', v1CsvErr);
+          try {
+            state.data = await loadDataFromLegacyCSV();
+            setStatus('Loaded from bundled USGS CSV');
+          } catch (legacyCsvErr) {
+            console.log('Bundled CSV unavailable, trying live USGS feed', legacyCsvErr);
+            state.data = await loadDataFromUSGSFeed();
+            setStatus('Loaded from live USGS feed');
+          }
+        }
       }
       
       refreshRegionOptions(state.data);
