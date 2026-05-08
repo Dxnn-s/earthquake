@@ -83,6 +83,13 @@ Operational notes
 - Re-running the script is idempotent on the unique keys `(src, src_event_id, updated_src)` and `v1_id`.
 - PostGIS indexes are created for time and geography; partitions can be added later if needed.
 
+Alert channels
+--------------
+- Browser alerts can be enabled in the dashboard and use the currently loaded earthquake data plus `/api/alerts` when available.
+- Worker webhooks fire once per V1 event/threshold. Set `ALERT_WEBHOOK_URL` to a Discord webhook, Slack incoming webhook, or generic endpoint.
+- `ALERT_WEBHOOK_KIND=auto` detects Discord/Slack from the URL; override with `discord`, `slack`, or `generic` if needed.
+- Email earthquake alerts use the same SMTP settings as storage alerts. Set `SMTP_USER`, `SMTP_PASS`, and `ALERT_EMAIL_TO`.
+
 What remains manual
 -------------------
 - Supabase project creation + PostGIS enable + running `db/schema.sql` (cannot be done from here without your credentials).

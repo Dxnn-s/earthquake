@@ -128,6 +128,12 @@
     summaryStrongest: document.getElementById('summaryStrongest'),
     summaryDeepest: document.getElementById('summaryDeepest'),
     summaryLatest: document.getElementById('summaryLatest'),
+    eventDetail: document.getElementById('eventDetail'),
+    eventDetailTitle: document.getElementById('eventDetailTitle'),
+    eventDetailKicker: document.getElementById('eventDetailKicker'),
+    eventDetailGrid: document.getElementById('eventDetailGrid'),
+    eventDetailSource: document.getElementById('eventDetailSource'),
+    eventDetailClose: document.getElementById('eventDetailClose'),
     hideDuplicates: document.getElementById('hideDuplicates'),
   };
   
@@ -182,6 +188,7 @@
     map: null,
     mapLayer: null,
     mapFitted: false,
+    activeEventId: null,
     baseData: [],
     baseSaved: false,
     activeQueryLabel: null,
@@ -246,6 +253,7 @@
     }, rows[0].lastUpdated || rows[0].time);
     els.freshness.textContent =
       `Loaded just now; latest event ${relativeAge(latestEvent)}, latest update ${relativeAge(latestUpdate)}.`;
+    els.freshness.title = `Latest event: ${latestEvent.toISOString()} | Latest update: ${latestUpdate.toISOString()}`;
     els.freshness.classList.toggle('stale', Date.now() - latestUpdate.getTime() > 2 * 60 * 60 * 1000);
   }
 
@@ -261,6 +269,7 @@
         place: r.place,
         region: extractRegion(r.place),
         v1_id: r.v1_id,
+        sourceEventId: r.canonical_src_event_id || r.src_event_id || r.v1_id,
         lastUpdated: parseV1Time(r.last_updated),
         latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
         longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
@@ -283,6 +292,7 @@
         place: r.place || 'Unknown location',
         region: extractRegion(r.place),
         v1_id: r.id || null,
+        sourceEventId: r.id || null,
         lastUpdated: parseV1Time(r.updated),
         latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
         longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
@@ -307,6 +317,7 @@
         place: props.place,
         region: extractRegion(props.place),
         v1_id: props.v1_id || props.id || f.id || null,
+        sourceEventId: props.canonical_src_event_id || props.src_event_id || f.id || null,
         lastUpdated: parseV1Time(props.last_updated),
         latitude: Number.isFinite(Number(f.geometry?.coordinates?.[1])) ? Number(f.geometry.coordinates[1]) : null,
         longitude: Number.isFinite(Number(f.geometry?.coordinates?.[0])) ? Number(f.geometry.coordinates[0]) : null,
@@ -334,6 +345,7 @@
         place: props.place || 'Unknown location',
         region: extractRegion(props.place),
         v1_id: f.id || props.code || null,
+        sourceEventId: f.id || props.code || null,
         lastUpdated: props.updated ? new Date(props.updated) : null,
         latitude: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
         longitude: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
@@ -352,6 +364,7 @@
       depth: r.best_depth_km != null ? Number(r.best_depth_km) : null,
       place: r.place || 'Unknown location',
       region: extractRegion(r.place),
+      sourceEventId: r.canonical_src_event_id || r.src_event_id || r.v1_id || null,
       lastUpdated: parseV1Time(r.last_updated),
       latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
       longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
@@ -394,12 +407,84 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
   }
+
+  function getEventIdFromHash() {
+    const raw = window.location.hash.replace(/^#/, '');
+    const params = new URLSearchParams(raw);
+    return params.get('event');
+  }
+
+  function eventSourceUrl(event) {
+    const id = event?.sourceEventId || event?.v1_id;
+    if (!id) return '';
+    if (String(id).startsWith('us') || String(id).startsWith('ak') || String(id).startsWith('hv') || String(id).startsWith('nc')) {
+      return `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(id)}`;
+    }
+    return '';
+  }
+
+  function findEventById(id) {
+    if (!id) return null;
+    return (state.data || []).find(d => String(d.v1_id) === String(id)) ||
+      (quickState.rows || []).find(d => String(d.v1_id) === String(id)) ||
+      null;
+  }
+
+  function detailCell(label, value) {
+    return `<div class="event-detail-cell"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value ?? '-')}</strong></div>`;
+  }
+
+  function renderEventDetail(event) {
+    if (!els.eventDetail || !els.eventDetailGrid || !els.eventDetailTitle) return;
+    if (!event) {
+      els.eventDetail.style.display = 'none';
+      return;
+    }
+    const mag = Number.isFinite(Number(event.mag)) ? `M ${Number(event.mag).toFixed(1)}` : 'M ?';
+    els.eventDetailTitle.textContent = `${mag} ${event.place || 'Unknown location'}`;
+    if (els.eventDetailKicker) els.eventDetailKicker.textContent = event.v1_id ? `Event ${event.v1_id}` : 'Event Detail';
+    const sourceUrl = eventSourceUrl(event);
+    if (els.eventDetailSource) {
+      els.eventDetailSource.href = sourceUrl || '#';
+      els.eventDetailSource.style.display = sourceUrl ? 'inline-flex' : 'none';
+    }
+    els.eventDetailGrid.innerHTML = [
+      detailCell('Time', event.time ? fmtTime(event.time) : '-'),
+      detailCell('Last Updated', event.lastUpdated ? fmtTime(event.lastUpdated) : '-'),
+      detailCell('Magnitude', Number.isFinite(Number(event.mag)) ? Number(event.mag).toFixed(1) : '-'),
+      detailCell('Depth', Number.isFinite(Number(event.depth)) ? `${Number(event.depth).toFixed(1)} km` : '-'),
+      detailCell('Latitude', Number.isFinite(Number(event.latitude)) ? Number(event.latitude).toFixed(4) : '-'),
+      detailCell('Longitude', Number.isFinite(Number(event.longitude)) ? Number(event.longitude).toFixed(4) : '-'),
+      detailCell('Region', event.region || '-'),
+      detailCell('ID', event.v1_id || '-'),
+    ].join('');
+    els.eventDetail.style.display = 'block';
+    els.eventDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function openEventDetail(id, updateHash = true) {
+    state.activeEventId = id;
+    const event = findEventById(id);
+    renderEventDetail(event);
+    if (updateHash && id) {
+      history.replaceState(null, '', `#event=${encodeURIComponent(id)}`);
+    }
+  }
+
+  function closeEventDetail() {
+    state.activeEventId = null;
+    if (els.eventDetail) els.eventDetail.style.display = 'none';
+    if (window.location.hash.startsWith('#event=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
   
   function cloneDataset(data) {
     return (data || []).map(d => ({
       ...d,
       time: new Date(d.time),
       lastUpdated: d.lastUpdated ? new Date(d.lastUpdated) : null,
+      sourceEventId: d.sourceEventId || null,
       latitude: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : null,
       longitude: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : null,
     }));
@@ -558,6 +643,7 @@
         latitude: Number.isFinite(Number(coords[1])) ? Number(coords[1]) : null,
         longitude: Number.isFinite(Number(coords[0])) ? Number(coords[0]) : null,
         v1_id: props.v1_id || props.id || f.id || props.src_event_id || null,
+        sourceEventId: props.canonical_src_event_id || props.src_event_id || f.id || null,
         lastUpdated: parseV1Time(props.last_updated || props.updated_src),
       };
     }).filter(Boolean);
@@ -1105,7 +1191,7 @@
 
   function buildDataset(data) {
     if (state.chartType === 'mag') {
-      const points = data.map(d => ({ x: d.time, y: d.mag, place: d.place, depth: d.depth }));
+      const points = data.map(d => ({ x: d.time, y: d.mag, place: d.place, depth: d.depth, v1_id: d.v1_id }));
       return {
         datasets: [{
           label: 'Magnitude',
@@ -1122,7 +1208,7 @@
     } else {
       const points = data
         .filter(d => Number.isFinite(d.depth))
-        .map(d => ({ x: d.time, y: d.depth, place: d.place, mag: d.mag }));
+        .map(d => ({ x: d.time, y: d.depth, place: d.place, mag: d.mag, v1_id: d.v1_id }));
       return {
         datasets: [{
           label: 'Depth (km)',
@@ -1218,7 +1304,13 @@
               },
             }
           }
-        }
+        },
+        onClick: (_, elements, chart) => {
+          const point = elements?.[0];
+          if (!point) return;
+          const raw = chart.data.datasets?.[point.datasetIndex]?.data?.[point.index];
+          if (raw?.v1_id) openEventDetail(raw.v1_id);
+        },
       }
     });
     return state.chart;
@@ -1313,6 +1405,7 @@
           <strong>M ${Number.isFinite(mag) ? mag.toFixed(1) : '?'} ${escapeHtml(d.place || 'Unknown location')}</strong>
           <div>${escapeHtml(fmtTime(d.time))}</div>
           <div>Depth: ${Number.isFinite(Number(d.depth)) ? `${Number(d.depth).toFixed(1)} km` : '?'}</div>
+          ${d.v1_id ? `<a href="#event=${encodeURIComponent(d.v1_id)}">Open details</a>` : ''}
         </div>
       `);
       marker.addTo(state.mapLayer);
@@ -1346,6 +1439,7 @@
     chart.update();
     updateSummary(filtered);
     updateMap(filtered);
+    if (state.activeEventId) renderEventDetail(findEventById(state.activeEventId));
   }
 
   function applyEmbedParams() {
@@ -1408,6 +1502,14 @@
       els.hideDuplicates.checked = true;
       els.hideDuplicates.disabled = true;
     }
+    if (els.eventDetailClose) {
+      els.eventDetailClose.addEventListener('click', closeEventDetail);
+    }
+    window.addEventListener('hashchange', () => {
+      const id = getEventIdFromHash();
+      if (id) openEventDetail(id, false);
+      else closeEventDetail();
+    });
   }
 
   async function loadDataFromAPI() {
@@ -1504,6 +1606,8 @@
       setStatus('');
       bindControls();
       updateChart();
+      const hashEventId = getEventIdFromHash();
+      if (hashEventId) openEventDetail(hashEventId, false);
     } catch (err) {
       console.error(err);
       setStatus('Failed to load data: ' + err.message);

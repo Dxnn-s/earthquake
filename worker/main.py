@@ -27,6 +27,8 @@ RELAXED_MAG_DIFF = float(os.getenv("DEDUP_RELAXED_MAG_DIFF", "0.3"))
 SEARCH_TIME_WINDOW_S = max(RELAXED_TIME_S, 60)
 ALERT_MAG_THRESHOLD = float(os.getenv("ALERT_MAG_THRESHOLD", "5.5"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")
+ALERT_WEBHOOK_KIND = os.getenv("ALERT_WEBHOOK_KIND", "auto").lower()
+ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO")
 
 # Storage alert settings
 DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
@@ -439,14 +441,90 @@ def record_alert(conn, v1_id: str, threshold: float) -> None:
     conn.commit()
 
 
+def alert_title(payload: Dict[str, Any]) -> str:
+    mag = payload.get("best_mag")
+    place = payload.get("place") or "Unknown location"
+    mag_text = f"M{float(mag):.1f}" if mag is not None else "M?"
+    return f"{mag_text} earthquake - {place}"
+
+
+def alert_body(payload: Dict[str, Any]) -> str:
+    depth = payload.get("best_depth_km")
+    depth_text = f"{float(depth):.1f} km" if depth is not None else "unknown"
+    return (
+        f"{alert_title(payload)}\n"
+        f"Time: {payload.get('time_utc') or 'unknown'}\n"
+        f"Depth: {depth_text}\n"
+        f"Coordinates: {payload.get('lat')}, {payload.get('lon')}\n"
+        f"Event ID: {payload.get('canonical_src_event_id') or payload.get('v1_id')}"
+    )
+
+
+def infer_webhook_kind(url: str) -> str:
+    if ALERT_WEBHOOK_KIND in {"discord", "slack", "generic"}:
+        return ALERT_WEBHOOK_KIND
+    lowered = url.lower()
+    if "discord.com/api/webhooks" in lowered or "discordapp.com/api/webhooks" in lowered:
+        return "discord"
+    if "hooks.slack.com" in lowered:
+        return "slack"
+    return "generic"
+
+
+def build_webhook_payload(payload: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    title = alert_title(payload)
+    body = alert_body(payload)
+    if kind == "discord":
+        return {
+            "content": f"Earthquake alert: {title}",
+            "embeds": [
+                {
+                    "title": title,
+                    "description": body,
+                    "color": 15158332,
+                }
+            ],
+        }
+    if kind == "slack":
+        return {
+            "text": f"Earthquake alert: {title}",
+            "blocks": [
+                {"type": "section", "text": {"type": "mrkdwn", "text": f"*Earthquake alert*\n{body}"}},
+            ],
+        }
+    return payload
+
+
 def send_webhook(payload: Dict[str, Any]) -> None:
     if not ALERT_WEBHOOK_URL:
         return
     try:
-        resp = requests.post(ALERT_WEBHOOK_URL, json=payload, timeout=10)
+        kind = infer_webhook_kind(ALERT_WEBHOOK_URL)
+        resp = requests.post(ALERT_WEBHOOK_URL, json=build_webhook_payload(payload, kind), timeout=10)
         resp.raise_for_status()
+        print(f"[alerts] {kind} webhook sent for v1_id={payload.get('v1_id')}")
     except Exception as exc:
         print(f"[alerts] webhook failed: {exc}")
+
+
+def send_alert_email(payload: Dict[str, Any]) -> None:
+    if not ALERT_EMAIL_TO:
+        return
+    if not SMTP_USER or not SMTP_PASS:
+        print("[alerts] SMTP not configured — set SMTP_USER and SMTP_PASS to enable alert email.")
+        return
+    msg = MIMEText(alert_body(payload))
+    msg["Subject"] = f"[Earthquake Alert] {alert_title(payload)}"
+    msg["From"] = SMTP_USER
+    msg["To"] = ALERT_EMAIL_TO
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as smtp:
+            smtp.starttls()
+            smtp.login(SMTP_USER, SMTP_PASS)
+            smtp.sendmail(SMTP_USER, [ALERT_EMAIL_TO], msg.as_string())
+        print(f"[alerts] email sent to {ALERT_EMAIL_TO} for v1_id={payload.get('v1_id')}")
+    except Exception as exc:
+        print(f"[alerts] email failed: {exc}")
 
 
 def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
@@ -471,6 +549,7 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
         "canonical_src_event_id": state.get("canonical_src_event_id"),
     }
     send_webhook(payload)
+    send_alert_email(payload)
     record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
     print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 
