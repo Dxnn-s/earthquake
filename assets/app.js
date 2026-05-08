@@ -9,9 +9,10 @@
 (function () {
   const V1_CSV_URL = 'data/v1_usgs.csv';
   const LEGACY_USGS_CSV_URL = '2.5_day.csv';
-  const LIVE_USGS_GEOJSON_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
+  const LIVE_USGS_GEOJSON_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson';
   // Default time window for the x-axis (hours)
   const DEFAULT_TIME_WINDOW_HOURS = 24;
+  const MAX_TIME_WINDOW_HOURS = 168;
   let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
   
   function getChartColors() {
@@ -971,7 +972,7 @@
       const minTime = finalRows[0].time.getTime();
       const maxTime = finalRows[finalRows.length - 1].time.getTime();
       const hoursSpan = (maxTime - minTime) / (1000 * 60 * 60);
-      TIME_WINDOW_HOURS = Math.min(7 * 24, Math.max(DEFAULT_TIME_WINDOW_HOURS, Math.ceil(hoursSpan + 2)));
+      TIME_WINDOW_HOURS = Math.min(MAX_TIME_WINDOW_HOURS, Math.max(DEFAULT_TIME_WINDOW_HOURS, Math.ceil(hoursSpan + 2)));
     }
     state.activeQueryLabel = preset ? preset.label : null;
     syncChartWindowSlider();
@@ -981,7 +982,7 @@
   function syncChartWindowSlider() {
     const slider = document.getElementById('chartWindowSlider');
     const display = document.getElementById('chartWindowDisplay');
-    if (slider) slider.value = String(Math.min(168, Math.max(1, Math.round(TIME_WINDOW_HOURS))));
+    if (slider) slider.value = String(Math.min(MAX_TIME_WINDOW_HOURS, Math.max(1, Math.round(TIME_WINDOW_HOURS))));
     if (display) {
       const h = Math.round(TIME_WINDOW_HOURS);
       display.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
@@ -1412,7 +1413,7 @@
   async function loadDataFromAPI() {
     const endpoint = getApiEndpoint();
     const end = new Date();
-    const start = new Date(end.getTime() - 48 * 60 * 60 * 1000); // Last 48 hours
+    const start = new Date(end.getTime() - MAX_TIME_WINDOW_HOURS * 60 * 60 * 1000);
     
     const params = new URLSearchParams({
       format: 'geojson',
