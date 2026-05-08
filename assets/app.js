@@ -121,6 +121,10 @@
     freshness: document.getElementById('dataFreshness'),
     map: document.getElementById('earthquakeMap'),
     mapStatus: document.getElementById('mapStatus'),
+    summaryCount: document.getElementById('summaryCount'),
+    summaryStrongest: document.getElementById('summaryStrongest'),
+    summaryDeepest: document.getElementById('summaryDeepest'),
+    summaryLatest: document.getElementById('summaryLatest'),
     hideDuplicates: document.getElementById('hideDuplicates'),
   };
   
@@ -1180,6 +1184,37 @@
     return '#10b981';
   }
 
+  function updateSummary(rows) {
+    const viewRows = rows || [];
+    if (els.summaryCount) els.summaryCount.textContent = String(viewRows.length);
+    if (!viewRows.length) {
+      if (els.summaryStrongest) els.summaryStrongest.textContent = '-';
+      if (els.summaryDeepest) els.summaryDeepest.textContent = '-';
+      if (els.summaryLatest) els.summaryLatest.textContent = '-';
+      return;
+    }
+
+    const strongest = viewRows.reduce((best, row) => row.mag > best.mag ? row : best, viewRows[0]);
+    const deepestRows = viewRows.filter(row => Number.isFinite(Number(row.depth)));
+    const deepest = deepestRows.length
+      ? deepestRows.reduce((best, row) => Number(row.depth) > Number(best.depth) ? row : best, deepestRows[0])
+      : null;
+    const latest = viewRows.reduce((best, row) => row.time > best.time ? row : best, viewRows[0]);
+
+    if (els.summaryStrongest) {
+      els.summaryStrongest.title = strongest.place || '';
+      els.summaryStrongest.textContent = `M ${Number(strongest.mag).toFixed(1)}`;
+    }
+    if (els.summaryDeepest) {
+      els.summaryDeepest.title = deepest?.place || '';
+      els.summaryDeepest.textContent = deepest ? `${Number(deepest.depth).toFixed(1)} km` : '-';
+    }
+    if (els.summaryLatest) {
+      els.summaryLatest.title = latest.place || '';
+      els.summaryLatest.textContent = relativeAge(latest.time);
+    }
+  }
+
   function ensureMap() {
     if (!els.map || typeof L === 'undefined') return null;
     if (state.map) return state.map;
@@ -1261,6 +1296,7 @@
     chart.data.labels = [];
     chart.data.datasets = ds.datasets;
     chart.update();
+    updateSummary(filtered);
     updateMap(filtered);
   }
 
