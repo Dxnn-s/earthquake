@@ -118,6 +118,7 @@
     region: document.getElementById('region'),
     chartCanvas: document.getElementById('chart'),
     status: document.getElementById('status'),
+    freshness: document.getElementById('dataFreshness'),
     hideDuplicates: document.getElementById('hideDuplicates'),
   };
   
@@ -207,6 +208,35 @@
     return null;
   }
 
+  function relativeAge(fromDate, toDate = new Date()) {
+    const ms = Math.max(0, toDate - fromDate);
+    const minutes = Math.floor(ms / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 48) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  }
+
+  function updateFreshness(data) {
+    if (!els.freshness) return;
+    const rows = (data || []).filter(d => d.time && !Number.isNaN(d.time.getTime()));
+    if (rows.length === 0) {
+      els.freshness.textContent = 'Loaded just now; no events in the selected window.';
+      els.freshness.classList.remove('stale');
+      return;
+    }
+    const latestEvent = rows.reduce((latest, row) => (row.time > latest ? row.time : latest), rows[0].time);
+    const latestUpdate = rows.reduce((latest, row) => {
+      const candidate = row.lastUpdated && !Number.isNaN(row.lastUpdated.getTime()) ? row.lastUpdated : row.time;
+      return candidate > latest ? candidate : latest;
+    }, rows[0].lastUpdated || rows[0].time);
+    els.freshness.textContent =
+      `Loaded just now; latest event ${relativeAge(latestEvent)}, latest update ${relativeAge(latestUpdate)}.`;
+    els.freshness.classList.toggle('stale', Date.now() - latestUpdate.getTime() > 2 * 60 * 60 * 1000);
+  }
+
   function parseDataFromV1CSV(csvText) {
     const parsed = Papa.parse(csvText, { header: true, dynamicTyping: true });
     const rows = (parsed.data || []).filter(r => r.time_utc && r.best_mag != null && r.best_depth_km != null);
@@ -219,6 +249,7 @@
         place: r.place,
         region: extractRegion(r.place),
         v1_id: r.v1_id,
+        lastUpdated: parseV1Time(r.last_updated),
       };
     }).filter(d => d.time && !Number.isNaN(d.time.getTime()));
     const cleaned = cleanRows(data);
@@ -240,6 +271,7 @@
         place: props.place,
         region: extractRegion(props.place),
         v1_id: props.v1_id || props.id || f.id || null,
+        lastUpdated: parseV1Time(props.last_updated),
       };
     }).filter(d => {
       return !Number.isNaN(d.time.getTime()) &&
@@ -259,6 +291,7 @@
       depth: r.best_depth_km != null ? Number(r.best_depth_km) : null,
       place: r.place || 'Unknown location',
       region: extractRegion(r.place),
+      lastUpdated: parseV1Time(r.last_updated),
     })).filter(d => {
       return !Number.isNaN(d.time.getTime()) &&
              d.mag != null &&
@@ -294,6 +327,7 @@
     return (data || []).map(d => ({
       ...d,
       time: new Date(d.time),
+      lastUpdated: d.lastUpdated ? new Date(d.lastUpdated) : null,
     }));
   }
   
@@ -322,6 +356,7 @@
     state.data = (data || []).slice().sort((a, b) => a.time - b.time);
     refreshRegionOptions(state.data);
     updateChart();
+    updateFreshness(state.data);
     const msg = label ? `Showing ${state.data.length} events (${label})` : `Showing ${state.data.length} events`;
     setStatus(msg);
   }
@@ -449,6 +484,7 @@
         latitude: typeof coords[1] === 'number' ? coords[1] : null,
         longitude: typeof coords[0] === 'number' ? coords[0] : null,
         v1_id: props.v1_id || props.id || f.id || props.src_event_id || null,
+        lastUpdated: parseV1Time(props.last_updated || props.updated_src),
       };
     }).filter(Boolean);
 
@@ -1272,20 +1308,25 @@
 
   // Developer Tools / Testing Interface
   (function initDevTools() {
-    const DEV_PASSWORD = 'passcode';
-    let isAuthenticated = false;
-    
     const devToolsBtn = document.getElementById('devToolsBtn');
-    const devToolsAuth = document.getElementById('devToolsAuth');
     const devToolsPanel = document.getElementById('devToolsPanel');
-    const devToolsPassword = document.getElementById('devToolsPassword');
-    const devToolsSubmit = document.getElementById('devToolsSubmit');
     const devToolsClose = document.getElementById('devToolsClose');
     const apiEndpoint = document.getElementById('apiEndpoint');
     const apiStatus = document.getElementById('apiStatus');
     const testButtons = document.querySelectorAll('.test-btn[data-test]');
     const customQueryBtn = document.getElementById('customQueryBtn');
     const testResults = document.getElementById('testResults');
+    const hostname = window.location.hostname;
+    const devToolsAllowed =
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      new URLSearchParams(window.location.search).has('devtools');
+
+    if (!devToolsAllowed) {
+      if (devToolsBtn) devToolsBtn.style.display = 'none';
+      if (devToolsPanel) devToolsPanel.style.display = 'none';
+      return;
+    }
     
     function getSelectedEndpoint() {
       const selected = apiEndpoint.value;
@@ -1543,36 +1584,11 @@
     
     if (devToolsBtn) {
       devToolsBtn.addEventListener('click', () => {
-        if (isAuthenticated) {
-          devToolsPanel.style.display = devToolsPanel.style.display === 'none' ? 'block' : 'none';
-          if (devToolsPanel.style.display === 'block') {
-            testConnection();
-          }
-        } else {
-          devToolsAuth.style.display = 'flex';
-        }
-      });
-    }
-    
-    if (devToolsSubmit) {
-      devToolsSubmit.addEventListener('click', () => {
-        if (devToolsPassword && devToolsPassword.value === DEV_PASSWORD) {
-          isAuthenticated = true;
-          devToolsAuth.style.display = 'none';
-          devToolsPanel.style.display = 'block';
+        devToolsPanel.style.display = devToolsPanel.style.display === 'none' ? 'block' : 'none';
+        if (devToolsPanel.style.display === 'block') {
           testConnection();
-        } else {
-          alert('Incorrect passcode');
         }
       });
-      
-      if (devToolsPassword) {
-        devToolsPassword.addEventListener('keypress', (e) => {
-          if (e.key === 'Enter') {
-            devToolsSubmit.click();
-          }
-        });
-      }
     }
     
     if (devToolsClose) {
@@ -1600,15 +1616,15 @@
     if (customQueryBtn) {
       customQueryBtn.addEventListener('click', () => {
         const params = {};
-        const minMag = document.getElementById('customMinMag');
-        const maxMag = document.getElementById('customMaxMag');
-        const lat = document.getElementById('customLat');
-        const lon = document.getElementById('customLon');
-        const radius = document.getElementById('customRadius');
-        const start = document.getElementById('customStart');
-        const end = document.getElementById('customEnd');
-        const limit = document.getElementById('customLimit');
-        const format = document.getElementById('customFormat');
+        const minMag = devToolsPanel.querySelector('#devCustomMinMag');
+        const maxMag = devToolsPanel.querySelector('#devCustomMaxMag');
+        const lat = devToolsPanel.querySelector('#devCustomLat');
+        const lon = devToolsPanel.querySelector('#devCustomLon');
+        const radius = devToolsPanel.querySelector('#devCustomRadius');
+        const start = devToolsPanel.querySelector('#devCustomStart');
+        const end = devToolsPanel.querySelector('#devCustomEnd');
+        const limit = devToolsPanel.querySelector('#devCustomLimit');
+        const format = devToolsPanel.querySelector('#devCustomFormat');
         
         if (minMag && minMag.value) params.minmag = parseFloat(minMag.value);
         if (maxMag && maxMag.value) params.maxmag = parseFloat(maxMag.value);
@@ -1626,10 +1642,7 @@
       });
     }
     
-    // Test connection on load if authenticated
-    if (isAuthenticated) {
-      setTimeout(testConnection, 1000);
-    }
+    setTimeout(testConnection, 1000);
   })();
 
   // Alert System

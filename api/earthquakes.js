@@ -1,38 +1,7 @@
 // Vercel serverless API for V1 queries against Supabase Postgres/PostGIS.
 // Requires env var DATABASE_URL (use the pooled connection string; set sslmode=require).
 
-const { Pool } = require("pg");
-
-// Reuse pool across invocations (Vercel optimization)
-let pool;
-function getPool() {
-  if (!pool) {
-    let connectionString = process.env.DATABASE_URL;
-    
-    // Remove sslmode parameter from connection string if present
-    // We'll handle SSL entirely through Pool's ssl option to avoid conflicts
-    if (connectionString) {
-      // Remove sslmode=require or sslmode=prefer from connection string
-      connectionString = connectionString.replace(/[?&]sslmode=[^&]*/g, '');
-      // Clean up any trailing ? or & after removal
-      connectionString = connectionString.replace(/[?&]$/, '');
-    }
-    
-    // For Supabase, always use SSL via Pool configuration
-    // Setting rejectUnauthorized: false allows connection while still using SSL
-    // This handles certificate chain validation issues with Supabase
-    const sslConfig = { 
-      rejectUnauthorized: false // Allows SSL connection without strict certificate validation
-    };
-    
-    pool = new Pool({
-      connectionString: connectionString,
-      ssl: sslConfig, // Always use SSL for Supabase connections
-      max: 3,
-    });
-  }
-  return pool;
-}
+const { getPool } = require("./db");
 
 function parseNumber(val) {
   if (val === undefined) return undefined;

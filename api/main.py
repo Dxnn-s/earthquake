@@ -231,22 +231,21 @@ def rows_to_json(rows: Iterable[Dict[str, Any]], utc_offset: Optional[int]) -> L
 
 
 @app.get("/v1/alerts")
-def recent_alerts(limit: int = Query(20, ge=1, le=200)) -> List[Dict[str, Any]]:
-    with get_pool().getconn() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT af.v1_id, af.threshold, af.fired_at,
-                       ec.time_utc, ec.latitude, ec.longitude, ec.best_mag, ec.best_mag_type,
-                       ec.best_depth_km, ec.place, ec.canonical_src_event_id
-                FROM alerts_fired af
-                JOIN earthquake_clusters_v1 ec ON ec.v1_id = af.v1_id
-                ORDER BY af.fired_at DESC
-                LIMIT %s
-                """,
-                (limit,),
-            )
-            rows = cur.fetchall()
+def recent_alerts(limit: int = Query(20, ge=1, le=200), conn=Depends(get_conn)) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT af.v1_id, af.threshold, af.fired_at,
+                   ec.time_utc, ec.latitude, ec.longitude, ec.best_mag, ec.best_mag_type,
+                   ec.best_depth_km, ec.place, ec.canonical_src_event_id
+            FROM alerts_fired af
+            JOIN earthquake_clusters_v1 ec ON ec.v1_id = af.v1_id
+            ORDER BY af.fired_at DESC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        rows = cur.fetchall()
     alerts: List[Dict[str, Any]] = []
     for row in rows:
         alerts.append(

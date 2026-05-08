@@ -1,37 +1,7 @@
 // Vercel serverless API health check endpoint
 // Tests database connectivity without exposing sensitive data
 
-const { Pool } = require("pg");
-
-let pool;
-function getPool() {
-  if (!pool) {
-    let connectionString = process.env.DATABASE_URL;
-    
-    // Remove sslmode parameter from connection string if present
-    // We'll handle SSL entirely through Pool's ssl option to avoid conflicts
-    if (connectionString) {
-      // Remove sslmode=require or sslmode=prefer from connection string
-      connectionString = connectionString.replace(/[?&]sslmode=[^&]*/g, '');
-      // Clean up any trailing ? or & after removal
-      connectionString = connectionString.replace(/[?&]$/, '');
-    }
-    
-    // For Supabase, always use SSL via Pool configuration
-    // Setting rejectUnauthorized: false allows connection while still using SSL
-    // This handles certificate chain validation issues with Supabase
-    const sslConfig = { 
-      rejectUnauthorized: false // Allows SSL connection without strict certificate validation
-    };
-    
-    pool = new Pool({
-      connectionString: connectionString,
-      ssl: sslConfig, // Always use SSL for Supabase connections
-      max: 1,
-    });
-  }
-  return pool;
-}
+const { getPool } = require("./db");
 
 module.exports = async (req, res) => {
   const health = {
@@ -56,7 +26,7 @@ module.exports = async (req, res) => {
 
   // Test database connection
   try {
-    const client = await getPool().connect();
+    const client = await getPool(1).connect();
     try {
       // Simple query to test connection
       await client.query('SELECT 1');

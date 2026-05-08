@@ -84,7 +84,8 @@ ALTER TABLE earthquake_clusters_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE v1_membership         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alerts_fired          ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY IF NOT EXISTS "anon_select_clusters"
+DROP POLICY IF EXISTS "anon_select_clusters" ON earthquake_clusters_v1;
+CREATE POLICY "anon_select_clusters"
     ON earthquake_clusters_v1
     FOR SELECT
     TO anon

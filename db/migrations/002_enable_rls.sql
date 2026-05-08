@@ -11,6 +11,7 @@ ALTER TABLE alerts_fired          ENABLE ROW LEVEL SECURITY;
 -- Public read-only access to canonical earthquake events.
 -- Internal tables (v0_raw, earthquakes_v0, v1_membership, alerts_fired) have no anon policy
 -- and are therefore fully blocked from the public REST API.
+DROP POLICY IF EXISTS "anon_select_clusters" ON earthquake_clusters_v1;
 CREATE POLICY "anon_select_clusters"
     ON earthquake_clusters_v1
     FOR SELECT

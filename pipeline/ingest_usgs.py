@@ -277,6 +277,53 @@ def ensure_schema(conn) -> None:
     conn.commit()
 
 
+def resolve_existing_cluster_ids(
+    cur,
+    clusters: List[Dict[str, Any]],
+) -> Dict[uuid.UUID, uuid.UUID]:
+    """Map freshly computed V1 ids to existing DB V1 ids by source event ids."""
+    resolved: Dict[uuid.UUID, uuid.UUID] = {}
+    for cl in clusters:
+        source_ids = sorted(
+            {
+                src.get("src_event_id")
+                for src in cl.get("sources", [])
+                if src.get("src") == SRC and src.get("src_event_id")
+            }
+        )
+        if not source_ids:
+            continue
+        cur.execute(
+            """
+            SELECT m.v1_id
+            FROM v1_membership m
+            JOIN earthquakes_v0 ev ON ev.v0_id = m.v0_id
+            WHERE ev.src = %s
+              AND ev.src_event_id = ANY(%s)
+            ORDER BY ev.updated_src DESC NULLS LAST, ev.time_utc DESC
+            LIMIT 1
+            """,
+            (SRC, source_ids),
+        )
+        row = cur.fetchone()
+        if row is None:
+            cur.execute(
+                """
+                SELECT v1_id
+                FROM earthquake_clusters_v1
+                WHERE canonical_src = %s
+                  AND canonical_src_event_id = ANY(%s)
+                ORDER BY last_updated DESC NULLS LAST, time_utc DESC
+                LIMIT 1
+                """,
+                (SRC, source_ids),
+            )
+            row = cur.fetchone()
+        if row is not None:
+            resolved[cl["v1_id"]] = row[0]
+    return resolved
+
+
 def upsert_database(
     conn,
     events: List[Dict[str, Any]],
@@ -336,6 +383,12 @@ def upsert_database(
                     ev.get("alert"),
                 ),
             )
+
+        existing_v1_ids = resolve_existing_cluster_ids(cur, clusters)
+        if existing_v1_ids:
+            for cl in clusters:
+                cl["v1_id"] = existing_v1_ids.get(cl["v1_id"], cl["v1_id"])
+            membership = [(ev_idx, existing_v1_ids.get(v1_id, v1_id)) for ev_idx, v1_id in membership]
 
         for cl in clusters:
             try:

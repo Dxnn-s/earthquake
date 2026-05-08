@@ -16,15 +16,12 @@
         <div>
           <h1>USGS Earthquake Data Explorer</h1>
           <p>Automatically updated with the latest data from the USGS.</p>
+          <p id="dataFreshness" class="freshness">Loading data freshness...</p>
         </div>
         <div class="dev-tools-toggle" style="display:flex;gap:8px;align-items:center;">
           <button id="themeToggle" class="theme-toggle-btn">Light Mode</button>
           <button id="devToolsBtn" class="dev-tools-btn">Developer Tools</button>
         </div>
-      </div>
-      <div id="devToolsAuth" class="dev-tools-auth" style="display: none;">
-        <input type="password" id="devToolsPassword" placeholder="Enter passcode" />
-        <button id="devToolsSubmit">Unlock</button>
       </div>
       <div id="devToolsPanel" class="dev-tools-panel" style="display: none;">
         <div class="dev-tools-header">
@@ -58,39 +55,39 @@
             <div class="query-form">
               <div class="form-row">
                 <label>Min Magnitude:</label>
-                <input type="number" id="customMinMag" step="0.1" />
+                <input type="number" id="devCustomMinMag" step="0.1" />
               </div>
               <div class="form-row">
                 <label>Max Magnitude:</label>
-                <input type="number" id="customMaxMag" step="0.1" />
+                <input type="number" id="devCustomMaxMag" step="0.1" />
               </div>
               <div class="form-row">
                 <label>Latitude:</label>
-                <input type="number" id="customLat" step="0.0001" />
+                <input type="number" id="devCustomLat" step="0.0001" />
               </div>
               <div class="form-row">
                 <label>Longitude:</label>
-                <input type="number" id="customLon" step="0.0001" />
+                <input type="number" id="devCustomLon" step="0.0001" />
               </div>
               <div class="form-row">
                 <label>Radius (km):</label>
-                <input type="number" id="customRadius" step="1" />
+                <input type="number" id="devCustomRadius" step="1" />
               </div>
               <div class="form-row">
                 <label>Start Time (ISO):</label>
-                <input type="text" id="customStart" placeholder="2024-01-01T00:00:00Z" />
+                <input type="text" id="devCustomStart" placeholder="2024-01-01T00:00:00Z" />
               </div>
               <div class="form-row">
                 <label>End Time (ISO):</label>
-                <input type="text" id="customEnd" placeholder="2024-01-02T00:00:00Z" />
+                <input type="text" id="devCustomEnd" placeholder="2024-01-02T00:00:00Z" />
               </div>
               <div class="form-row">
                 <label>Limit:</label>
-                <input type="number" id="customLimit" value="200" min="1" max="2000" />
+                <input type="number" id="devCustomLimit" value="200" min="1" max="2000" />
               </div>
               <div class="form-row">
                 <label>Format:</label>
-                <select id="customFormat">
+                <select id="devCustomFormat">
                   <option value="json">JSON</option>
                   <option value="geojson" selected>GeoJSON</option>
                 </select>
@@ -154,7 +151,7 @@
       <canvas id="chart" height="120"></canvas>
       <div id="status" class="status"></div>
     </main>
-    
+
     <section id="alertsSection" class="alerts-section" style="display: none;">
       <div class="alerts-header">
         <h3>Earthquake Alerts</h3>
