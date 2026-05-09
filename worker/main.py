@@ -29,6 +29,7 @@ ALERT_MAG_THRESHOLD = float(os.getenv("ALERT_MAG_THRESHOLD", "5.5"))
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")
 ALERT_WEBHOOK_KIND = os.getenv("ALERT_WEBHOOK_KIND", "auto").lower()
 ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO")
+ALERT_SMS_TO = os.getenv("ALERT_SMS_TO")
 
 # Storage alert settings
 DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
@@ -40,6 +41,12 @@ STORAGE_ALERT_EMAIL = os.getenv("STORAGE_ALERT_EMAIL")
 _STORAGE_ALERT_INTERVAL_H = 6
 
 _last_storage_alert: Optional[dt.datetime] = None
+
+
+def split_recipients(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    return [item.strip() for item in value.replace(";", ",").split(",") if item.strip()]
 
 
 def _send_storage_email(used_mb: float, warn_mb: float) -> None:
@@ -460,6 +467,15 @@ def alert_body(payload: Dict[str, Any]) -> str:
     )
 
 
+def alert_sms_body(payload: Dict[str, Any]) -> str:
+    mag = payload.get("best_mag")
+    place = payload.get("place") or "Unknown location"
+    depth = payload.get("best_depth_km")
+    mag_text = f"M{float(mag):.1f}" if mag is not None else "M?"
+    depth_text = f", {float(depth):.0f}km deep" if depth is not None else ""
+    return f"Earthquake {mag_text}: {place}{depth_text}. {payload.get('time_utc') or ''}".strip()
+
+
 def infer_webhook_kind(url: str) -> str:
     if ALERT_WEBHOOK_KIND in {"discord", "slack", "generic"}:
         return ALERT_WEBHOOK_KIND
@@ -507,24 +523,44 @@ def send_webhook(payload: Dict[str, Any]) -> None:
         print(f"[alerts] webhook failed: {exc}")
 
 
-def send_alert_email(payload: Dict[str, Any]) -> None:
-    if not ALERT_EMAIL_TO:
+def send_smtp_message(recipients: List[str], subject: str, body: str, label: str) -> None:
+    if not recipients:
         return
     if not SMTP_USER or not SMTP_PASS:
-        print("[alerts] SMTP not configured — set SMTP_USER and SMTP_PASS to enable alert email.")
+        print(f"[alerts] SMTP not configured — set SMTP_USER and SMTP_PASS to enable {label}.")
         return
-    msg = MIMEText(alert_body(payload))
-    msg["Subject"] = f"[Earthquake Alert] {alert_title(payload)}"
+    msg = MIMEText(body)
+    msg["Subject"] = subject
     msg["From"] = SMTP_USER
-    msg["To"] = ALERT_EMAIL_TO
+    msg["To"] = ", ".join(recipients)
     try:
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as smtp:
             smtp.starttls()
             smtp.login(SMTP_USER, SMTP_PASS)
-            smtp.sendmail(SMTP_USER, [ALERT_EMAIL_TO], msg.as_string())
-        print(f"[alerts] email sent to {ALERT_EMAIL_TO} for v1_id={payload.get('v1_id')}")
+            smtp.sendmail(SMTP_USER, recipients, msg.as_string())
+        print(f"[alerts] {label} sent to {len(recipients)} recipient(s)")
     except Exception as exc:
-        print(f"[alerts] email failed: {exc}")
+        print(f"[alerts] {label} failed: {exc}")
+
+
+def send_alert_email(payload: Dict[str, Any]) -> None:
+    recipients = split_recipients(ALERT_EMAIL_TO)
+    send_smtp_message(
+        recipients,
+        f"[Earthquake Alert] {alert_title(payload)}",
+        alert_body(payload),
+        "email",
+    )
+
+
+def send_alert_sms(payload: Dict[str, Any]) -> None:
+    recipients = split_recipients(ALERT_SMS_TO)
+    send_smtp_message(
+        recipients,
+        f"Earthquake {payload.get('best_mag') or ''}".strip(),
+        alert_sms_body(payload),
+        "sms",
+    )
 
 
 def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
@@ -550,6 +586,7 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
     }
     send_webhook(payload)
     send_alert_email(payload)
+    send_alert_sms(payload)
     record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
     print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 

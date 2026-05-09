@@ -88,7 +88,8 @@ Alert channels
 - Browser alerts can be enabled in the dashboard and use the currently loaded earthquake data plus `/api/alerts` when available.
 - Worker webhooks fire once per V1 event/threshold. Set `ALERT_WEBHOOK_URL` to a Discord webhook, Slack incoming webhook, or generic endpoint.
 - `ALERT_WEBHOOK_KIND=auto` detects Discord/Slack from the URL; override with `discord`, `slack`, or `generic` if needed.
-- Email earthquake alerts use the same SMTP settings as storage alerts. Set `SMTP_USER`, `SMTP_PASS`, and `ALERT_EMAIL_TO`.
+- Email earthquake alerts use the same SMTP settings as storage alerts. Set `SMTP_USER`, `SMTP_PASS`, and comma-separated `ALERT_EMAIL_TO`.
+- SMS alerts use carrier email gateways through SMTP. Set comma-separated `ALERT_SMS_TO` values such as `4045551212@vtext.com`, `4045551212@txt.att.net`, or `4045551212@tmomail.net`.
 
 What remains manual
 -------------------
