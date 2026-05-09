@@ -90,6 +90,7 @@ Alert channels
 - `ALERT_WEBHOOK_KIND=auto` detects Discord/Slack from the URL; override with `discord`, `slack`, or `generic` if needed.
 - Email earthquake alerts use the same SMTP settings as storage alerts. Set `SMTP_USER`, `SMTP_PASS`, and comma-separated `ALERT_EMAIL_TO`.
 - SMS alerts use carrier email gateways through SMTP. Set comma-separated `ALERT_SMS_TO` values such as `4045551212@vtext.com`, `4045551212@txt.att.net`, or `4045551212@tmomail.net`.
+- For reliable SMS, use Twilio instead of carrier gateways. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, and comma-separated `TWILIO_TO_NUMBERS`.
 
 What remains manual
 -------------------

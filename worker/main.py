@@ -30,6 +30,10 @@ ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL")
 ALERT_WEBHOOK_KIND = os.getenv("ALERT_WEBHOOK_KIND", "auto").lower()
 ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO")
 ALERT_SMS_TO = os.getenv("ALERT_SMS_TO")
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
+TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
+TWILIO_TO_NUMBERS = os.getenv("TWILIO_TO_NUMBERS")
 
 # Storage alert settings
 DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
@@ -563,6 +567,35 @@ def send_alert_sms(payload: Dict[str, Any]) -> None:
     )
 
 
+def send_twilio_sms(payload: Dict[str, Any]) -> None:
+    recipients = split_recipients(TWILIO_TO_NUMBERS)
+    if not recipients:
+        return
+    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
+        print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
+        return
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
+    sent = 0
+    for to_number in recipients:
+        try:
+            resp = requests.post(
+                url,
+                data={
+                    "From": TWILIO_FROM_NUMBER,
+                    "To": to_number,
+                    "Body": alert_sms_body(payload),
+                },
+                auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
+                timeout=10,
+            )
+            resp.raise_for_status()
+            sent += 1
+        except Exception as exc:
+            print(f"[alerts] Twilio SMS failed for {to_number}: {exc}")
+    if sent:
+        print(f"[alerts] Twilio SMS sent to {sent} recipient(s)")
+
+
 def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
     state = fetch_cluster(conn, v1_id)
     if not state:
@@ -587,6 +620,7 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
     send_webhook(payload)
     send_alert_email(payload)
     send_alert_sms(payload)
+    send_twilio_sms(payload)
     record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
     print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 

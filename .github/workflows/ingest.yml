@@ -1,4 +1,4 @@
-name: Ingest USGS to Supabase
+name: Ingest USGS and Send Alerts
 
 on:
   schedule:
@@ -15,7 +15,21 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install --no-cache-dir -r requirements.txt
-      - name: Run ingester (48h window)
+      - name: Run alert-capable ingester
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m pipeline.ingest_usgs --hours 48
+          WORKER_LOOKBACK_HOURS: ${{ vars.WORKER_LOOKBACK_HOURS || '48' }}
+          ALERT_MAG_THRESHOLD: ${{ vars.ALERT_MAG_THRESHOLD || '5.5' }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          ALERT_WEBHOOK_KIND: ${{ vars.ALERT_WEBHOOK_KIND || 'auto' }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_SMS_TO: ${{ secrets.ALERT_SMS_TO }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
+          TWILIO_TO_NUMBERS: ${{ secrets.TWILIO_TO_NUMBERS }}
+        run: python -c "from worker.main import ingest_once, check_db_storage; ingest_once(); check_db_storage()"
