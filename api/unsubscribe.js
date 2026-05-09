@@ -18,6 +18,7 @@ module.exports = async (req, res) => {
     return res.status(200).send("You have been unsubscribed from earthquake alerts.");
   } catch (err) {
     console.error("Unsubscribe error:", err);
+    if (err.code === "42P01") return res.status(500).send("Subscription table is missing. Run the database migration first.");
     return res.status(500).send("Failed to unsubscribe.");
   } finally {
     client.release();

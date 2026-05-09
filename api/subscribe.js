@@ -32,6 +32,76 @@ function baseUrl(req) {
   return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
 }
 
+async function ensureSubscriptionSchema(client) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS alert_subscriptions (
+      id UUID PRIMARY KEY,
+      email TEXT,
+      phone_e164 TEXT,
+      sms_gateway TEXT,
+      min_mag NUMERIC NOT NULL DEFAULT 5.5,
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      radius_km NUMERIC,
+      email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      sms_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      confirm_token TEXT NOT NULL UNIQUE,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      confirmed_at TIMESTAMPTZ,
+      unsubscribed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
+    );
+    CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
+      ON alert_subscriptions (confirmed_at)
+      WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
+  `);
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
+      subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE CASCADE,
+      v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE CASCADE,
+      threshold NUMERIC NOT NULL,
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (subscription_id, v1_id, threshold)
+    );
+  `);
+}
+
+function dbErrorResponse(err) {
+  const msg = err.message || "";
+  const code = err.code || "";
+  if (code === "42P01" || msg.includes("earthquake_clusters_v1")) {
+    return {
+      status: 500,
+      body: {
+        error: "Database schema is missing required earthquake tables",
+        errorType: "schema",
+        troubleshooting: "Run db/schema.sql or the GitHub Actions worker once so tables are created.",
+      },
+    };
+  }
+  if (code === "42501" || msg.toLowerCase().includes("permission")) {
+    return {
+      status: 500,
+      body: {
+        error: "Database user lacks permission to create or write subscription tables",
+        errorType: "permission",
+        troubleshooting: "Use the server-side pooled DATABASE_URL with permission to create/insert tables.",
+      },
+    };
+  }
+  return {
+    status: 500,
+    body: {
+      error: "Failed to create subscription",
+      errorType: "database",
+      message: process.env.NODE_ENV === "development" ? msg : undefined,
+    },
+  };
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -71,8 +141,10 @@ module.exports = async (req, res) => {
   const unsubscribeUrl = `${baseUrl(req)}/api/unsubscribe?token=${unsubscribeToken}`;
   const confirmedAt = email ? null : new Date();
 
-  const client = await getPool().connect();
+  let client;
   try {
+    client = await getPool().connect();
+    await ensureSubscriptionSchema(client);
     await client.query(
       `
       INSERT INTO alert_subscriptions (
@@ -85,9 +157,10 @@ module.exports = async (req, res) => {
     );
   } catch (err) {
     console.error("Subscribe error:", err);
-    return res.status(500).json({ error: "Failed to create subscription" });
+    const response = dbErrorResponse(err);
+    return res.status(response.status).json(response.body);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 
   const sent = email

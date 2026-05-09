@@ -18,6 +18,7 @@ module.exports = async (req, res) => {
     return res.status(200).send("Earthquake alerts confirmed. You can close this tab.");
   } catch (err) {
     console.error("Confirm error:", err);
+    if (err.code === "42P01") return res.status(500).send("Subscription table is missing. Run the database migration first.");
     return res.status(500).send("Failed to confirm subscription.");
   } finally {
     client.release();
