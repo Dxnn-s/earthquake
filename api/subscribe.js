@@ -52,11 +52,16 @@ async function ensureSubscriptionSchema(client) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
-    );
+    )
+  `);
+  await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
-      ON alert_subscriptions (confirmed_at)
-      WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL;
-    CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
+    ON alert_subscriptions (confirmed_at)
+    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
+  `);
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag
+    ON alert_subscriptions (min_mag)
   `);
   await client.query(`
     CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
@@ -65,7 +70,7 @@ async function ensureSubscriptionSchema(client) {
       threshold NUMERIC NOT NULL,
       sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (subscription_id, v1_id, threshold)
-    );
+    )
   `);
 }
 
@@ -97,7 +102,9 @@ function dbErrorResponse(err) {
     body: {
       error: "Failed to create subscription",
       errorType: "database",
-      message: process.env.NODE_ENV === "development" ? msg : undefined,
+      code,
+      message: msg,
+      troubleshooting: "Check that Vercel DATABASE_URL points to the Supabase pooled Postgres URL and that db/schema.sql has been run.",
     },
   };
 }

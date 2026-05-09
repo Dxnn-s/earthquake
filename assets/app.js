@@ -686,7 +686,13 @@
           body: JSON.stringify(body),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (!res.ok) {
+          const parts = [data.error || `HTTP ${res.status}`];
+          if (data.code) parts.push(`code ${data.code}`);
+          if (data.message) parts.push(data.message);
+          if (data.troubleshooting) parts.push(data.troubleshooting);
+          throw new Error(parts.join(' - '));
+        }
         setSubscriptionStatus(data.message || 'Check your email to confirm alerts.');
       } catch (err) {
         setSubscriptionStatus(`Subscription failed: ${err.message}`, true);
