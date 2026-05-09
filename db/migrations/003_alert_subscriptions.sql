@@ -1,0 +1,37 @@
+-- Per-recipient alert subscriptions (no-login first version).
+
+CREATE TABLE IF NOT EXISTS alert_subscriptions (
+    id UUID PRIMARY KEY,
+    email TEXT,
+    phone_e164 TEXT,
+    sms_gateway TEXT,
+    min_mag NUMERIC NOT NULL DEFAULT 5.5,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    radius_km NUMERIC,
+    email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    sms_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    confirm_token TEXT NOT NULL UNIQUE,
+    unsubscribe_token TEXT NOT NULL UNIQUE,
+    confirmed_at TIMESTAMPTZ,
+    unsubscribed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
+    ON alert_subscriptions (confirmed_at)
+    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
+
+CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
+    subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE CASCADE,
+    v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE CASCADE,
+    threshold NUMERIC NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (subscription_id, v1_id, threshold)
+);
+
+ALTER TABLE alert_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_alerts_sent ENABLE ROW LEVEL SECURITY;

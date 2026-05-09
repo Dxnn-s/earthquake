@@ -34,6 +34,7 @@ TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
 TWILIO_TO_NUMBERS = os.getenv("TWILIO_TO_NUMBERS")
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 
 # Storage alert settings
 DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
@@ -596,6 +597,110 @@ def send_twilio_sms(payload: Dict[str, Any]) -> None:
         print(f"[alerts] Twilio SMS sent to {sent} recipient(s)")
 
 
+def subscription_matches(sub: Dict[str, Any], payload: Dict[str, Any]) -> bool:
+    mag = payload.get("best_mag")
+    if mag is None or float(mag) < float(sub["min_mag"]):
+        return False
+    if sub.get("latitude") is None or sub.get("longitude") is None or sub.get("radius_km") is None:
+        return True
+    if payload.get("lat") is None or payload.get("lon") is None:
+        return False
+    return haversine_km(float(sub["latitude"]), float(sub["longitude"]), float(payload["lat"]), float(payload["lon"])) <= float(sub["radius_km"])
+
+
+def load_matching_subscriptions(conn, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
+                   email_enabled, sms_enabled, unsubscribe_token
+            FROM alert_subscriptions
+            WHERE confirmed_at IS NOT NULL
+              AND unsubscribed_at IS NULL
+              AND min_mag <= %s
+            """,
+            (payload.get("best_mag") or 0,),
+        )
+        rows = cur.fetchall() or []
+    return [row for row in rows if subscription_matches(row, payload)]
+
+
+def subscription_alert_already_sent(conn, subscription_id: str, v1_id: str, threshold: float) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT 1 FROM subscription_alerts_sent
+            WHERE subscription_id = %s AND v1_id = %s AND threshold = %s
+            """,
+            (subscription_id, v1_id, threshold),
+        )
+        return bool(cur.fetchone())
+
+
+def record_subscription_alert(conn, subscription_id: str, v1_id: str, threshold: float) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO subscription_alerts_sent (subscription_id, v1_id, threshold)
+            VALUES (%s, %s, %s)
+            ON CONFLICT DO NOTHING
+            """,
+            (subscription_id, v1_id, threshold),
+        )
+    conn.commit()
+
+
+def subscription_body(payload: Dict[str, Any], sub: Dict[str, Any]) -> str:
+    unsubscribe_url = f"{PUBLIC_BASE_URL}/api/unsubscribe?token={sub['unsubscribe_token']}" if PUBLIC_BASE_URL else ""
+    extra = f"\n\nUnsubscribe: {unsubscribe_url}" if unsubscribe_url else ""
+    return alert_body(payload) + extra
+
+
+def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    threshold = float(sub["min_mag"])
+    if subscription_alert_already_sent(conn, sub["id"], payload["v1_id"], threshold):
+        return
+    if sub.get("email_enabled") and sub.get("email"):
+        send_smtp_message(
+            [sub["email"]],
+            f"[Earthquake Alert] {alert_title(payload)}",
+            subscription_body(payload, sub),
+            "subscription email",
+        )
+    sms_recipients = []
+    if sub.get("sms_enabled") and sub.get("sms_gateway"):
+        sms_recipients.append(sub["sms_gateway"])
+    if sms_recipients:
+        send_smtp_message(sms_recipients, f"Earthquake {payload.get('best_mag') or ''}".strip(), alert_sms_body(payload), "subscription sms")
+    if sub.get("sms_enabled") and sub.get("phone_e164") and not sub.get("sms_gateway"):
+        send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS")
+    record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
+
+
+def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: str = "Twilio SMS") -> None:
+    if not recipients:
+        return
+    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
+        print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
+        return
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
+    sent = 0
+    for to_number in recipients:
+        try:
+            resp = requests.post(
+                url,
+                data={"From": TWILIO_FROM_NUMBER, "To": to_number, "Body": alert_sms_body(payload)},
+                auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN),
+                timeout=10,
+            )
+            resp.raise_for_status()
+            sent += 1
+        except Exception as exc:
+            print(f"[alerts] {label} failed for {to_number}: {exc}")
+    if sent:
+        print(f"[alerts] {label} sent to {sent} recipient(s)")
+
+
 def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
     state = fetch_cluster(conn, v1_id)
     if not state:
@@ -621,6 +726,8 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
     send_alert_email(payload)
     send_alert_sms(payload)
     send_twilio_sms(payload)
+    for sub in load_matching_subscriptions(conn, payload):
+        send_subscription_alert(conn, sub, payload)
     record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
     print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 

@@ -207,6 +207,56 @@
       <div id="alertsList" class="alerts-list"></div>
     </section>
 
+    <section class="subscription-section">
+      <div class="subscription-header">
+        <div>
+          <h3>Custom Alert Subscription</h3>
+          <p class="muted">Get alerts by email or phone with your own magnitude and location settings.</p>
+        </div>
+        <span id="subscriptionStatus" class="muted"></span>
+      </div>
+      <div class="subscription-grid">
+        <label>
+          Email
+          <input type="email" id="subEmail" placeholder="you@example.com" />
+        </label>
+        <label>
+          Phone
+          <input type="tel" id="subPhone" placeholder="5555550123" />
+        </label>
+        <label>
+          Carrier
+          <select id="subCarrier">
+            <option value="">Twilio or none</option>
+            <option value="att">AT&amp;T gateway</option>
+            <option value="verizon">Verizon gateway</option>
+            <option value="tmobile">T-Mobile gateway</option>
+            <option value="sprint">Sprint gateway</option>
+          </select>
+        </label>
+        <label>
+          Minimum magnitude
+          <input type="number" id="subMinMag" min="0" max="10" step="0.1" value="5.5" />
+        </label>
+        <label>
+          Latitude
+          <input type="number" id="subLat" step="0.0001" placeholder="optional" />
+        </label>
+        <label>
+          Longitude
+          <input type="number" id="subLon" step="0.0001" placeholder="optional" />
+        </label>
+        <label>
+          Radius km
+          <input type="number" id="subRadius" min="1" step="1" placeholder="optional" />
+        </label>
+      </div>
+      <div class="subscription-actions">
+        <button id="subUseLocation" class="btn-ghost">Use My Location</button>
+        <button id="subSubmit" class="test-btn primary">Subscribe</button>
+      </div>
+    </section>
+
     <section id="quickQueries" class="quick-queries">
       <div class="qq-header">
         <div>

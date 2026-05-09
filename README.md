@@ -91,6 +91,15 @@ Alert channels
 - Email earthquake alerts use the same SMTP settings as storage alerts. Set `SMTP_USER`, `SMTP_PASS`, and comma-separated `ALERT_EMAIL_TO`.
 - SMS alerts use carrier email gateways through SMTP. Set comma-separated `ALERT_SMS_TO` values such as `4045551212@vtext.com`, `4045551212@txt.att.net`, or `4045551212@tmomail.net`.
 - For reliable SMS, use Twilio instead of carrier gateways. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, and comma-separated `TWILIO_TO_NUMBERS`.
+- Per-subscriber unsubscribe links use `PUBLIC_BASE_URL` (for example, `https://your-app.vercel.app`).
+
+Per-subscriber alerts
+---------------------
+- The dashboard includes a no-login subscription form backed by `/api/subscribe`, `/api/confirm`, and `/api/unsubscribe`.
+- Subscribers can set their own minimum magnitude and optional latitude/longitude/radius filter.
+- Email subscriptions require confirmation. Phone-only subscriptions are active immediately.
+- The worker checks confirmed subscriptions after each V1 update and records deliveries in `subscription_alerts_sent` to prevent duplicate messages.
+- The scheduled GitHub Actions worker applies `db/migrations/003_alert_subscriptions.sql` before ingesting so the subscription tables stay available.
 
 What remains manual
 -------------------

@@ -156,6 +156,19 @@
     prevPage: document.getElementById('quickPrevPage'),
     nextPage: document.getElementById('quickNextPage'),
   };
+
+  const subEls = {
+    email: document.getElementById('subEmail'),
+    phone: document.getElementById('subPhone'),
+    carrier: document.getElementById('subCarrier'),
+    minMag: document.getElementById('subMinMag'),
+    lat: document.getElementById('subLat'),
+    lon: document.getElementById('subLon'),
+    radius: document.getElementById('subRadius'),
+    useLocation: document.getElementById('subUseLocation'),
+    submit: document.getElementById('subSubmit'),
+    status: document.getElementById('subscriptionStatus'),
+  };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
   // Scope the custom builder controls to their container to avoid clashing with dev-tools inputs
@@ -609,6 +622,78 @@
     if (!customEls.status) return;
     customEls.status.textContent = msg || '';
     customEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+
+  function setSubscriptionStatus(msg, isError) {
+    if (!subEls.status) return;
+    subEls.status.textContent = msg || '';
+    subEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+
+  function getSubscribeEndpoint() {
+    const hostname = window.location.hostname;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') return '/api/subscribe';
+    return '/api/subscribe';
+  }
+
+  function optionalNumber(input) {
+    const value = input?.value?.trim();
+    if (!value) return '';
+    const n = Number(value);
+    return Number.isFinite(n) ? n : '';
+  }
+
+  function initSubscriptions() {
+    if (!subEls.submit) return;
+    if (subEls.useLocation) {
+      subEls.useLocation.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          setSubscriptionStatus('Location is not available in this browser.', true);
+          return;
+        }
+        setSubscriptionStatus('Requesting location...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (subEls.lat) subEls.lat.value = pos.coords.latitude.toFixed(4);
+            if (subEls.lon) subEls.lon.value = pos.coords.longitude.toFixed(4);
+            if (subEls.radius && !subEls.radius.value) subEls.radius.value = '500';
+            setSubscriptionStatus('Location added.');
+          },
+          (err) => setSubscriptionStatus(`Location failed: ${err.message}`, true)
+        );
+      });
+    }
+    subEls.submit.addEventListener('click', async () => {
+      const body = {
+        email: subEls.email?.value?.trim(),
+        phone: subEls.phone?.value?.trim(),
+        carrier: subEls.carrier?.value,
+        min_mag: Number(subEls.minMag?.value || 5.5),
+        latitude: optionalNumber(subEls.lat),
+        longitude: optionalNumber(subEls.lon),
+        radius_km: optionalNumber(subEls.radius),
+      };
+      if (!body.email && !body.phone) {
+        setSubscriptionStatus('Enter an email or phone number.', true);
+        return;
+      }
+      try {
+        subEls.submit.disabled = true;
+        setSubscriptionStatus('Creating subscription...');
+        const res = await fetch(getSubscribeEndpoint(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        setSubscriptionStatus(data.message || 'Check your email to confirm alerts.');
+      } catch (err) {
+        setSubscriptionStatus(`Subscription failed: ${err.message}`, true);
+      } finally {
+        subEls.submit.disabled = false;
+      }
+    });
   }
   
   function normalizeApiRows(data) {
@@ -1559,6 +1644,7 @@
   async function init() {
     initTheme();
     initQuickQueries();
+    initSubscriptions();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');
