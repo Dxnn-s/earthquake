@@ -1,7 +1,7 @@
 GUIEP Earthquake Database scaffold
 =================================
 
-What’s here
+What's here
 -----------
 - `pipeline/ingest_usgs.py`: pulls USGS events for a lookback window (default 48h), dedupes into V1 with the agreed tolerances (5s/15km strict, 60s/25km + 0.3 mag relaxed), writes CSVs, and can upsert into Postgres/PostGIS (Supabase-compatible) when `DATABASE_URL` is set.
 - `db/schema.sql`: Postgres/PostGIS DDL for V0/V1 tables and alert bookkeeping.
@@ -24,8 +24,8 @@ Local dev via Docker
 Minimal path (least work for you)
 ---------------------------------
 1) Supabase DB (one-time):
-   - Create a project, go to Extensions → enable PostGIS.
-   - SQL editor → run the contents of `db/schema.sql`.
+   - Create a project, go to Extensions -> enable PostGIS.
+   - SQL editor -> run the contents of `db/schema.sql`.
    - Copy the `postgres://...` connection string (Service Role works for server side).
 2) Local env:
    - `cp .env.example .env` and paste your `DATABASE_URL`.
@@ -34,7 +34,7 @@ Minimal path (least work for you)
    - `python -m pipeline.ingest_usgs --hours 48`
      - Writes CSVs to `data/` and upserts into your Supabase DB.
    - Use `--no-db` if you only want CSVs.
-4) Scheduler (when you’re ready for real-time):
+4) Scheduler (when you're ready for real-time):
    - Deploy this repo somewhere (Render/Fly/Railway/GitHub Codespaces runner) and run the same command every minute, or keep it as a long-lived worker container. I can add a minimal `docker-compose.yml` if you want.
 
 Using the Supabase DB from Vercel
@@ -74,8 +74,8 @@ Running the ingester off your computer
   - In Render dashboard: create a new “Blueprint” deploy pointing to this repo; set env var `DATABASE_URL` to your Supabase pooled URL (`...:6543/...?...sslmode=require`).
   - Deploy. The worker will loop every 60s to keep V0/V1 updated.
 - GitHub Actions (free, 5-min cadence):
-  - `.github/workflows/ingest.yml` runs `python -m pipeline.ingest_usgs --hours 48` every 5 minutes (GitHub’s minimum) or on-demand.
-  - In your repo settings → Secrets → Actions: add `DATABASE_URL` (pooled Supabase URI).
+  - `.github/workflows/ingest.yml` runs `python -m pipeline.ingest_usgs --hours 48` every 5 minutes (GitHub's minimum) or on-demand.
+  - In your repo settings -> Secrets -> Actions: add `DATABASE_URL` (pooled Supabase URI).
   - Push to main; Actions will start on the schedule. This keeps data flowing without hosting a worker yourself.
 
 Operational notes

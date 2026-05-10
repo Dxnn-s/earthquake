@@ -123,11 +123,11 @@ module.exports = async (req, res) => {
     } else if (errMsg.includes('certificate') || errMsg.includes('ssl') || errCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE') {
       errorType = 'ssl';
       errorMessage = 'SSL certificate validation failed';
-      troubleshooting = 'SSL certificate issue. Ensure DATABASE_URL includes ?sslmode=require. For Supabase, use the pooled connection string (port 6543) from Settings → Database → Connection string → Connection pooling.';
+      troubleshooting = 'SSL certificate issue. Ensure DATABASE_URL includes ?sslmode=require. For Supabase, use the pooled connection string (port 6543) from Settings -> Database -> Connection string -> Connection pooling.';
     } else if (errMsg.includes('extension') || errMsg.includes('postgis')) {
       errorType = 'extension';
       errorMessage = 'PostGIS extension not found';
-      troubleshooting = 'Enable the PostGIS extension in your Supabase database: Go to Database → Extensions → Enable PostGIS.';
+      troubleshooting = 'Enable the PostGIS extension in your Supabase database: Go to Database -> Extensions -> Enable PostGIS.';
     } else {
       errorType = 'query';
       errorMessage = 'Database query failed';

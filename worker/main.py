@@ -56,7 +56,7 @@ def split_recipients(value: Optional[str]) -> List[str]:
 
 def _send_storage_email(used_mb: float, warn_mb: float) -> None:
     if not SMTP_USER or not SMTP_PASS or not STORAGE_ALERT_EMAIL:
-        print("[storage] SMTP not configured — set SMTP_USER, SMTP_PASS, STORAGE_ALERT_EMAIL to enable email alerts.")
+        print("[storage] SMTP not configured - set SMTP_USER, SMTP_PASS, STORAGE_ALERT_EMAIL to enable email alerts.")
         return
     subject = f"[Earthquake DB] Storage warning: {used_mb:.0f} MB used"
     body = (
@@ -532,7 +532,7 @@ def send_smtp_message(recipients: List[str], subject: str, body: str, label: str
     if not recipients:
         return False
     if not SMTP_USER or not SMTP_PASS:
-        print(f"[alerts] SMTP not configured — set SMTP_USER and SMTP_PASS to enable {label}.")
+        print(f"[alerts] SMTP not configured - set SMTP_USER and SMTP_PASS to enable {label}.")
         return False
     msg = MIMEText(body)
     msg["Subject"] = subject
@@ -575,7 +575,7 @@ def send_twilio_sms(payload: Dict[str, Any]) -> bool:
     if not recipients:
         return False
     if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
-        print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
+        print("[alerts] Twilio not configured - set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
         return False
     url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
     sent = 0
@@ -693,7 +693,7 @@ def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: st
     if not recipients:
         return False
     if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
-        print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
+        print("[alerts] Twilio not configured - set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
         return False
     url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
     sent = 0

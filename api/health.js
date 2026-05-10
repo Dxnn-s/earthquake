@@ -20,7 +20,7 @@ module.exports = async (req, res) => {
     health.status = 'error';
     health.database.error = 'DATABASE_URL environment variable not set';
     health.database.errorType = 'configuration';
-    health.troubleshooting = 'Set DATABASE_URL in Vercel project settings (Settings → Environment Variables)';
+    health.troubleshooting = 'Set DATABASE_URL in Vercel project settings (Settings -> Environment Variables)';
     return res.status(503).json(health);
   }
 
@@ -60,7 +60,7 @@ module.exports = async (req, res) => {
         health.status = 'warning';
         health.database.error = 'PostGIS extension not enabled';
         health.database.errorType = 'extension';
-        health.troubleshooting = 'Enable PostGIS in Supabase: Database → Extensions → Enable PostGIS';
+        health.troubleshooting = 'Enable PostGIS in Supabase: Database -> Extensions -> Enable PostGIS';
       }
       
       return res.status(200).json(health);

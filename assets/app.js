@@ -548,7 +548,7 @@
     },
     {
       id: 'mag5',
-      label: 'M≥5 (48h)',
+      label: 'M>=5 (48h)',
       detail: 'Worldwide strong quakes',
       buildParams: () => {
         const end = new Date();
@@ -900,7 +900,7 @@
     }
     quickEls.actions.style.display = 'flex';
     const truncated = meta?.truncated ? ' (limit reached)' : '';
-    quickEls.summary.textContent = `${viewRows.length} events${truncated}${preset ? ` · ${preset.label}` : ''} (deduped)`;
+    quickEls.summary.textContent = `${viewRows.length} events${truncated}${preset ? ` - ${preset.label}` : ''} (deduped)`;
     quickEls.apiLink.href = url;
     
     [quickEls.exportJson, quickEls.exportCsv, quickEls.exportXlsx, quickEls.apiLink, quickEls.clear].forEach(el => {
@@ -2204,7 +2204,7 @@
           }
         });
         const count = liveAbove.length + dbAlerts.length;
-        if (alertsStatus) alertsStatus.textContent = `${count} event(s) ≥ M${settings.threshold}`;
+        if (alertsStatus) alertsStatus.textContent = `${count} event(s) >= M${settings.threshold}`;
       } catch (err) {
         console.error('Failed to check server alerts:', err);
         if (alertsStatus) alertsStatus.textContent = `${liveAbove.length} event(s) from live data`;
