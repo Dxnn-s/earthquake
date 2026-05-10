@@ -701,17 +701,22 @@ def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: st
         print(f"[alerts] {label} sent to {sent} recipient(s)")
 
 
+def should_fire_global_alert(conn, v1_id: str, best_mag: float, prev_best_mag: Optional[float]) -> bool:
+    if best_mag < ALERT_MAG_THRESHOLD:
+        return False
+    if prev_best_mag is not None and float(prev_best_mag) >= ALERT_MAG_THRESHOLD:
+        return False
+    return not alert_already_fired(conn, v1_id, ALERT_MAG_THRESHOLD)
+
+
 def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) -> None:
     state = fetch_cluster(conn, v1_id)
     if not state:
         return
     best_mag = state.get("best_mag")
-    if best_mag is None or best_mag <= ALERT_MAG_THRESHOLD:
+    if best_mag is None:
         return
-    if prev_best_mag is not None and prev_best_mag > ALERT_MAG_THRESHOLD:
-        return
-    if alert_already_fired(conn, v1_id, ALERT_MAG_THRESHOLD):
-        return
+    best_mag_float = float(best_mag)
     payload = {
         "v1_id": v1_id,
         "time_utc": state.get("time_utc").isoformat().replace("+00:00", "Z") if state.get("time_utc") else None,
@@ -722,14 +727,17 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
         "place": state.get("place"),
         "canonical_src_event_id": state.get("canonical_src_event_id"),
     }
-    send_webhook(payload)
-    send_alert_email(payload)
-    send_alert_sms(payload)
-    send_twilio_sms(payload)
+
+    if should_fire_global_alert(conn, v1_id, best_mag_float, prev_best_mag):
+        send_webhook(payload)
+        send_alert_email(payload)
+        send_alert_sms(payload)
+        send_twilio_sms(payload)
+        record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
+        print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
+
     for sub in load_matching_subscriptions(conn, payload):
         send_subscription_alert(conn, sub, payload)
-    record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
-    print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 
 
 def update_v1_clusters(conn, v0_ids: List[int]) -> None:
