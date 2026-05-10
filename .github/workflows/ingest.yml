@@ -15,10 +15,11 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install --no-cache-dir -r requirements.txt
-      - name: Apply alert subscription migration
+      - name: Apply database schema
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -c "import os, psycopg2; sql=open('db/migrations/003_alert_subscriptions.sql', encoding='utf-8').read(); conn=psycopg2.connect(os.environ['DATABASE_URL']); cur=conn.cursor(); cur.execute(sql); conn.commit(); cur.close(); conn.close()"
+        run: |
+          python -c "import os, psycopg2; sql=open('db/schema.sql', encoding='utf-8').read(); conn=psycopg2.connect(os.environ['DATABASE_URL']); cur=conn.cursor(); cur.execute(sql); conn.commit(); cur.close(); conn.close()"
       - name: Run alert-capable ingester
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
