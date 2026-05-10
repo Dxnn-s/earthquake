@@ -528,12 +528,12 @@ def send_webhook(payload: Dict[str, Any]) -> None:
         print(f"[alerts] webhook failed: {exc}")
 
 
-def send_smtp_message(recipients: List[str], subject: str, body: str, label: str) -> None:
+def send_smtp_message(recipients: List[str], subject: str, body: str, label: str) -> bool:
     if not recipients:
-        return
+        return False
     if not SMTP_USER or not SMTP_PASS:
         print(f"[alerts] SMTP not configured — set SMTP_USER and SMTP_PASS to enable {label}.")
-        return
+        return False
     msg = MIMEText(body)
     msg["Subject"] = subject
     msg["From"] = SMTP_USER
@@ -544,13 +544,15 @@ def send_smtp_message(recipients: List[str], subject: str, body: str, label: str
             smtp.login(SMTP_USER, SMTP_PASS)
             smtp.sendmail(SMTP_USER, recipients, msg.as_string())
         print(f"[alerts] {label} sent to {len(recipients)} recipient(s)")
+        return True
     except Exception as exc:
         print(f"[alerts] {label} failed: {exc}")
+        return False
 
 
-def send_alert_email(payload: Dict[str, Any]) -> None:
+def send_alert_email(payload: Dict[str, Any]) -> bool:
     recipients = split_recipients(ALERT_EMAIL_TO)
-    send_smtp_message(
+    return send_smtp_message(
         recipients,
         f"[Earthquake Alert] {alert_title(payload)}",
         alert_body(payload),
@@ -558,9 +560,9 @@ def send_alert_email(payload: Dict[str, Any]) -> None:
     )
 
 
-def send_alert_sms(payload: Dict[str, Any]) -> None:
+def send_alert_sms(payload: Dict[str, Any]) -> bool:
     recipients = split_recipients(ALERT_SMS_TO)
-    send_smtp_message(
+    return send_smtp_message(
         recipients,
         f"Earthquake {payload.get('best_mag') or ''}".strip(),
         alert_sms_body(payload),
@@ -568,13 +570,13 @@ def send_alert_sms(payload: Dict[str, Any]) -> None:
     )
 
 
-def send_twilio_sms(payload: Dict[str, Any]) -> None:
+def send_twilio_sms(payload: Dict[str, Any]) -> bool:
     recipients = split_recipients(TWILIO_TO_NUMBERS)
     if not recipients:
-        return
+        return False
     if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
         print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
-        return
+        return False
     url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
     sent = 0
     for to_number in recipients:
@@ -595,6 +597,7 @@ def send_twilio_sms(payload: Dict[str, Any]) -> None:
             print(f"[alerts] Twilio SMS failed for {to_number}: {exc}")
     if sent:
         print(f"[alerts] Twilio SMS sent to {sent} recipient(s)")
+    return sent > 0
 
 
 def subscription_matches(sub: Dict[str, Any], payload: Dict[str, Any]) -> bool:
@@ -660,29 +663,38 @@ def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) 
     threshold = float(sub["min_mag"])
     if subscription_alert_already_sent(conn, sub["id"], payload["v1_id"], threshold):
         return
+    delivered = False
     if sub.get("email_enabled") and sub.get("email"):
-        send_smtp_message(
+        delivered = send_smtp_message(
             [sub["email"]],
             f"[Earthquake Alert] {alert_title(payload)}",
             subscription_body(payload, sub),
             "subscription email",
-        )
+        ) or delivered
     sms_recipients = []
     if sub.get("sms_enabled") and sub.get("sms_gateway"):
         sms_recipients.append(sub["sms_gateway"])
     if sms_recipients:
-        send_smtp_message(sms_recipients, f"Earthquake {payload.get('best_mag') or ''}".strip(), alert_sms_body(payload), "subscription sms")
+        delivered = send_smtp_message(
+            sms_recipients,
+            f"Earthquake {payload.get('best_mag') or ''}".strip(),
+            alert_sms_body(payload),
+            "subscription sms",
+        ) or delivered
     if sub.get("sms_enabled") and sub.get("phone_e164") and not sub.get("sms_gateway"):
-        send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS")
-    record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
+        delivered = send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS") or delivered
+    if delivered:
+        record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
+    else:
+        print(f"[alerts] subscription delivery failed; not recording sent subscription_id={sub['id']} v1_id={payload['v1_id']}")
 
 
-def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: str = "Twilio SMS") -> None:
+def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: str = "Twilio SMS") -> bool:
     if not recipients:
-        return
+        return False
     if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
         print("[alerts] Twilio not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER.")
-        return
+        return False
     url = f"https://api.twilio.com/2010-04-01/Accounts/{TWILIO_ACCOUNT_SID}/Messages.json"
     sent = 0
     for to_number in recipients:
@@ -699,6 +711,7 @@ def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: st
             print(f"[alerts] {label} failed for {to_number}: {exc}")
     if sent:
         print(f"[alerts] {label} sent to {sent} recipient(s)")
+    return sent > 0
 
 
 def should_fire_global_alert(conn, v1_id: str, best_mag: float, prev_best_mag: Optional[float]) -> bool:
