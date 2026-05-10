@@ -875,13 +875,13 @@
     const startIdx = quickState.page * quickState.pageSize;
     const preview = viewRows.slice(startIdx, startIdx + quickState.pageSize);
     quickEls.tableBody.innerHTML = preview.map(r => {
-      const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '—';
-      const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '—';
+      const depth = Number.isFinite(r.depth) ? r.depth.toFixed(1) : '-';
+      const mag = Number.isFinite(r.mag) ? r.mag.toFixed(1) : '-';
       return `<tr>
-        <td>${fmtTime(r.time)}</td>
+        <td>${escapeHtml(fmtTime(r.time))}</td>
         <td>${mag}</td>
         <td>${depth}</td>
-        <td>${r.place || '—'}</td>
+        <td>${escapeHtml(r.place || '-')}</td>
       </tr>`;
     }).join('');
     const showing = `${startIdx + 1}-${Math.min(startIdx + preview.length, viewRows.length)}`;
@@ -2308,10 +2308,10 @@
         div.innerHTML = `
           <div class="alert-header">
             <span class="alert-magnitude">M ${alert.best_mag != null ? Number(alert.best_mag).toFixed(1) : '?'}</span>
-            <span class="alert-time">${time.toLocaleString()}</span>
+            <span class="alert-time">${escapeHtml(time.toLocaleString())}</span>
           </div>
-          <div class="alert-place">${alert.place || 'Unknown location'}</div>
-          <div class="alert-details">Depth: ${depth} · Source: ${source}</div>
+          <div class="alert-place">${escapeHtml(alert.place || 'Unknown location')}</div>
+          <div class="alert-details">Depth: ${escapeHtml(depth)} &middot; Source: ${escapeHtml(source)}</div>
         `;
         alertsList.appendChild(div);
       });
