@@ -40,6 +40,7 @@ Minimal path (least work for you)
 Using the Supabase DB from Vercel
 ---------------------------------
 - Set `DATABASE_URL` in Vercel project settings (use the Supabase *pooled* connection string with `sslmode=require`).
+- Keep SSL verification enabled by default. If Vercel reports `SELF_SIGNED_CERT_IN_CHAIN` for the Supabase pooler, set `DB_SSL_REJECT_UNAUTHORIZED=false` explicitly in Vercel.
 - Deploy; the serverless function at `/api/earthquakes` will query V1 (`earthquake_clusters_v1`).
 - Query parameters (all optional):
   - `start`, `end` (ISO timestamps, UTC)

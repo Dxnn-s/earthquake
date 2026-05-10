@@ -11,11 +11,7 @@ function isLocalHost(hostname) {
   return ["localhost", "127.0.0.1", "::1", "db"].includes(hostname);
 }
 
-function defaultRejectUnauthorized(hostname) {
-  // Supabase's transaction pooler can present a certificate chain that Vercel's
-  // Node runtime does not validate cleanly. Keep SSL on, but relax verification
-  // for that known host unless explicitly overridden.
-  if (hostname && hostname.endsWith(".pooler.supabase.com")) return false;
+function defaultRejectUnauthorized() {
   return true;
 }
 
@@ -56,7 +52,7 @@ function buildPoolOptions(max = 3) {
       ? {
           rejectUnauthorized: parseBoolean(
             process.env.DB_SSL_REJECT_UNAUTHORIZED,
-            defaultRejectUnauthorized(hostname)
+            defaultRejectUnauthorized()
           ),
         }
       : false,
