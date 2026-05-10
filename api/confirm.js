@@ -1,8 +1,13 @@
 const { getPool } = require("./db");
+const { statusPage } = require("./page");
+
+function baseUrl(req) {
+  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+}
 
 module.exports = async (req, res) => {
   const token = String(req.query.token || "");
-  if (!token) return res.status(400).send("Missing confirmation token");
+  if (!token) return res.status(400).send(statusPage({ title: "Missing Token", message: "This confirmation link is incomplete.", status: "error", actionUrl: baseUrl(req) }));
   const client = await getPool().connect();
   try {
     const result = await client.query(
@@ -14,12 +19,23 @@ module.exports = async (req, res) => {
       `,
       [token]
     );
-    if (!result.rowCount) return res.status(404).send("Subscription not found or already unsubscribed.");
-    return res.status(200).send("Earthquake alerts confirmed. You can close this tab.");
+    if (!result.rowCount) {
+      return res.status(404).send(statusPage({
+        title: "Subscription Not Found",
+        message: "This subscription may already be unsubscribed, or the confirmation link may be expired.",
+        status: "error",
+        actionUrl: baseUrl(req),
+      }));
+    }
+    return res.status(200).send(statusPage({
+      title: "Alerts Confirmed",
+      message: "Your custom earthquake alerts are active. You can return to the dashboard any time to create another subscription.",
+      actionUrl: baseUrl(req),
+    }));
   } catch (err) {
     console.error("Confirm error:", err);
-    if (err.code === "42P01") return res.status(500).send("Subscription table is missing. Run the database migration first.");
-    return res.status(500).send("Failed to confirm subscription.");
+    if (err.code === "42P01") return res.status(500).send(statusPage({ title: "Setup Needed", message: "Subscription tables are missing. Run the database migration first.", status: "error", actionUrl: baseUrl(req) }));
+    return res.status(500).send(statusPage({ title: "Confirmation Failed", message: "We could not confirm this subscription. Try again in a moment.", status: "error", actionUrl: baseUrl(req) }));
   } finally {
     client.release();
   }

@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const { getPool } = require("./db");
-const { hasSmtpConfig, sendMail } = require("./mailer");
+const { actionEmailHtml, sendMail } = require("./mailer");
 
 const CARRIER_GATEWAYS = {
   att: "txt.att.net",
@@ -175,6 +175,13 @@ module.exports = async (req, res) => {
         to: email,
         subject: "Confirm earthquake alerts",
         text: `Confirm your earthquake alert subscription:\n${confirmUrl}\n\nUnsubscribe any time:\n${unsubscribeUrl}`,
+        html: actionEmailHtml({
+          title: "Confirm earthquake alerts",
+          intro: `You're almost set. Confirm this subscription to receive earthquake alerts at magnitude ${minMag.toFixed(1)} and above.`,
+          buttonText: "Confirm Alerts",
+          buttonUrl: confirmUrl,
+          secondaryText: `You can unsubscribe any time. Unsubscribe link: ${unsubscribeUrl}`,
+        }),
       }).catch((err) => {
         console.error("Confirmation email failed:", err);
         return false;

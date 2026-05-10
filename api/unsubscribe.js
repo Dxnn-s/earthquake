@@ -1,8 +1,13 @@
 const { getPool } = require("./db");
+const { statusPage } = require("./page");
+
+function baseUrl(req) {
+  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+}
 
 module.exports = async (req, res) => {
   const token = String(req.query.token || "");
-  if (!token) return res.status(400).send("Missing unsubscribe token");
+  if (!token) return res.status(400).send(statusPage({ title: "Missing Token", message: "This unsubscribe link is incomplete.", status: "error", actionUrl: baseUrl(req) }));
   const client = await getPool().connect();
   try {
     const result = await client.query(
@@ -14,12 +19,12 @@ module.exports = async (req, res) => {
       `,
       [token]
     );
-    if (!result.rowCount) return res.status(404).send("Subscription not found.");
-    return res.status(200).send("You have been unsubscribed from earthquake alerts.");
+    if (!result.rowCount) return res.status(404).send(statusPage({ title: "Subscription Not Found", message: "This unsubscribe link does not match an active subscription.", status: "error", actionUrl: baseUrl(req) }));
+    return res.status(200).send(statusPage({ title: "Unsubscribed", message: "You will no longer receive alerts for this subscription.", actionUrl: baseUrl(req) }));
   } catch (err) {
     console.error("Unsubscribe error:", err);
-    if (err.code === "42P01") return res.status(500).send("Subscription table is missing. Run the database migration first.");
-    return res.status(500).send("Failed to unsubscribe.");
+    if (err.code === "42P01") return res.status(500).send(statusPage({ title: "Setup Needed", message: "Subscription tables are missing. Run the database migration first.", status: "error", actionUrl: baseUrl(req) }));
+    return res.status(500).send(statusPage({ title: "Unsubscribe Failed", message: "We could not unsubscribe this alert. Try again in a moment.", status: "error", actionUrl: baseUrl(req) }));
   } finally {
     client.release();
   }
