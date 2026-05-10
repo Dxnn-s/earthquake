@@ -32,6 +32,47 @@ function baseUrl(req) {
   return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
 }
 
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
+function clientIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return forwarded || req.socket?.remoteAddress || "unknown";
+}
+
+function hashIdentifier(kind, value) {
+  return crypto.createHash("sha256").update(`${kind}:${value}`).digest("hex");
+}
+
+async function enforceRateLimit(client, { kind, identifier, maxAttempts, windowSeconds }) {
+  if (!identifier) return;
+  const identifierHash = hashIdentifier(kind, identifier);
+  const { rows } = await client.query(
+    `
+    SELECT COUNT(*)::int AS attempts
+    FROM subscription_rate_limits
+    WHERE kind = $1
+      AND identifier_hash = $2
+      AND created_at > NOW() - ($3 * INTERVAL '1 second')
+    `,
+    [kind, identifierHash, windowSeconds]
+  );
+  if ((rows[0]?.attempts || 0) >= maxAttempts) {
+    const err = new Error("Too many subscription attempts");
+    err.statusCode = 429;
+    err.publicMessage = "Too many subscription attempts. Please wait a bit and try again.";
+    throw err;
+  }
+  await client.query(
+    `
+    INSERT INTO subscription_rate_limits (kind, identifier_hash)
+    VALUES ($1, $2)
+    `,
+    [kind, identifierHash]
+  );
+}
+
 async function ensureSubscriptionSchema(client) {
   await client.query(`
     CREATE TABLE IF NOT EXISTS alert_subscriptions (
@@ -71,6 +112,18 @@ async function ensureSubscriptionSchema(client) {
       sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (subscription_id, v1_id, threshold)
     )
+  `);
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS subscription_rate_limits (
+      id BIGSERIAL PRIMARY KEY,
+      kind TEXT NOT NULL,
+      identifier_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS idx_subscription_rate_limits_lookup
+    ON subscription_rate_limits (kind, identifier_hash, created_at)
   `);
 }
 
@@ -125,6 +178,7 @@ module.exports = async (req, res) => {
   }
 
   const email = String(body.email || "").trim().toLowerCase() || null;
+  const phoneInput = String(body.phone || "").trim();
   const phoneE164 = cleanPhone(body.phone);
   const carrier = String(body.carrier || "").trim().toLowerCase();
   const gateway = smsGateway(phoneE164, carrier);
@@ -136,6 +190,9 @@ module.exports = async (req, res) => {
   const smsEnabled = !!(phoneE164 || gateway);
 
   if (!email && !phoneE164 && !gateway) return res.status(400).json({ error: "Email or phone is required" });
+  if (email && !isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address" });
+  if (phoneInput && !phoneE164) return res.status(400).json({ error: "Enter a valid US phone number" });
+  if (carrier && !CARRIER_GATEWAYS[carrier]) return res.status(400).json({ error: "Unsupported SMS carrier" });
   if (!Number.isFinite(minMag) || minMag < 0 || minMag > 10) return res.status(400).json({ error: "Invalid magnitude threshold" });
   if ((lat !== null || lon !== null || radiusKm !== null) && (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusKm) || radiusKm <= 0)) {
     return res.status(400).json({ error: "Location alerts require latitude, longitude, and radius_km" });
@@ -152,6 +209,28 @@ module.exports = async (req, res) => {
   try {
     client = await getPool().connect();
     await ensureSubscriptionSchema(client);
+    await enforceRateLimit(client, {
+      kind: "ip",
+      identifier: clientIp(req),
+      maxAttempts: 10,
+      windowSeconds: 60 * 60,
+    });
+    if (email) {
+      await enforceRateLimit(client, {
+        kind: "email",
+        identifier: email,
+        maxAttempts: 3,
+        windowSeconds: 60 * 60,
+      });
+    }
+    if (phoneE164) {
+      await enforceRateLimit(client, {
+        kind: "phone",
+        identifier: phoneE164,
+        maxAttempts: 3,
+        windowSeconds: 60 * 60,
+      });
+    }
     await client.query(
       `
       INSERT INTO alert_subscriptions (
@@ -164,6 +243,9 @@ module.exports = async (req, res) => {
     );
   } catch (err) {
     console.error("Subscribe error:", err);
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.publicMessage || err.message });
+    }
     const response = dbErrorResponse(err);
     return res.status(response.status).json(response.body);
   } finally {
