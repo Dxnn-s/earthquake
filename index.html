@@ -207,53 +207,96 @@
       <div id="alertsList" class="alerts-list"></div>
     </section>
 
-    <section class="subscription-section">
-      <div class="subscription-header">
+    <section class="subscription-section" aria-labelledby="subscriptionTitle">
+      <div class="subscription-hero">
         <div>
-          <h3>Custom Alert Subscription</h3>
-          <p class="muted">Get alerts by email or phone with your own magnitude and location settings.</p>
+          <p class="subscription-eyebrow">Personal alerts</p>
+          <h3 id="subscriptionTitle">Get notified when earthquakes match your rules</h3>
+          <p class="subscription-copy">Choose how to receive alerts, pick the smallest magnitude you care about, and optionally limit alerts to your area.</p>
         </div>
-        <span id="subscriptionStatus" class="muted"></span>
+        <div class="subscription-steps" aria-label="Subscription steps">
+          <span>1. Contact</span>
+          <span>2. Threshold</span>
+          <span>3. Confirm</span>
+        </div>
       </div>
-      <div class="subscription-grid">
-        <label>
-          Email
-          <input type="email" id="subEmail" placeholder="you@example.com" />
-        </label>
-        <label>
-          Phone
-          <input type="tel" id="subPhone" placeholder="5555550123" />
-        </label>
-        <label>
-          Carrier
-          <select id="subCarrier">
-            <option value="">Twilio or none</option>
-            <option value="att">AT&amp;T gateway</option>
-            <option value="verizon">Verizon gateway</option>
-            <option value="tmobile">T-Mobile gateway</option>
-            <option value="sprint">Sprint gateway</option>
-          </select>
-        </label>
-        <label>
-          Minimum magnitude
-          <input type="number" id="subMinMag" min="0" max="10" step="0.1" value="5.5" />
-        </label>
-        <label>
-          Latitude
-          <input type="number" id="subLat" step="0.0001" placeholder="optional" />
-        </label>
-        <label>
-          Longitude
-          <input type="number" id="subLon" step="0.0001" placeholder="optional" />
-        </label>
-        <label>
-          Radius km
-          <input type="number" id="subRadius" min="1" step="1" placeholder="optional" />
-        </label>
+
+      <div class="subscription-form">
+        <div class="subscription-group">
+          <div class="subscription-group-head">
+            <div>
+              <h4>Delivery</h4>
+              <p>Email is easiest. SMS can use Twilio or a carrier gateway if configured.</p>
+            </div>
+            <span class="subscription-pill">Email confirmation required</span>
+          </div>
+          <div class="subscription-grid two-col">
+            <label>
+              Email address
+              <input type="email" id="subEmail" autocomplete="email" placeholder="you@example.com" />
+            </label>
+            <label>
+              Phone number
+              <input type="tel" id="subPhone" autocomplete="tel" placeholder="5555550123" />
+            </label>
+            <label class="subscription-wide">
+              SMS route
+              <select id="subCarrier">
+                <option value="">Twilio or none</option>
+                <option value="att">AT&amp;T gateway</option>
+                <option value="verizon">Verizon gateway</option>
+                <option value="tmobile">T-Mobile gateway</option>
+                <option value="sprint">Sprint gateway</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="subscription-group">
+          <div class="subscription-group-head">
+            <div>
+              <h4>Alert threshold</h4>
+              <p>Start higher if you only want notable events. You can resubscribe later with a new value.</p>
+            </div>
+            <strong id="subMinMagDisplay" class="subscription-mag">M5.5+</strong>
+          </div>
+          <div class="subscription-threshold">
+            <input type="range" id="subMinMagRange" min="0" max="10" step="0.1" value="5.5" aria-label="Minimum magnitude" />
+            <label>
+              Exact minimum magnitude
+              <input type="number" id="subMinMag" min="0" max="10" step="0.1" value="5.5" />
+            </label>
+          </div>
+        </div>
+
+        <div class="subscription-group">
+          <div class="subscription-group-head">
+            <div>
+              <h4>Area filter</h4>
+              <p>Leave this blank for worldwide alerts, or add a center point and radius.</p>
+            </div>
+            <button id="subUseLocation" class="btn-ghost" type="button">Use My Location</button>
+          </div>
+          <div class="subscription-grid three-col">
+            <label>
+              Latitude
+              <input type="number" id="subLat" step="0.0001" placeholder="optional" />
+            </label>
+            <label>
+              Longitude
+              <input type="number" id="subLon" step="0.0001" placeholder="optional" />
+            </label>
+            <label>
+              Radius km
+              <input type="number" id="subRadius" min="1" step="1" placeholder="optional" />
+            </label>
+          </div>
+        </div>
       </div>
+
       <div class="subscription-actions">
-        <button id="subUseLocation" class="btn-ghost">Use My Location</button>
-        <button id="subSubmit" class="test-btn primary">Subscribe</button>
+        <span id="subscriptionStatus" class="subscription-status" role="status" aria-live="polite"></span>
+        <button id="subSubmit" class="test-btn primary" type="button">Create Alert Subscription</button>
       </div>
     </section>
 

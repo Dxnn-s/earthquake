@@ -162,6 +162,8 @@
     phone: document.getElementById('subPhone'),
     carrier: document.getElementById('subCarrier'),
     minMag: document.getElementById('subMinMag'),
+    minMagRange: document.getElementById('subMinMagRange'),
+    minMagDisplay: document.getElementById('subMinMagDisplay'),
     lat: document.getElementById('subLat'),
     lon: document.getElementById('subLon'),
     radius: document.getElementById('subRadius'),
@@ -624,10 +626,17 @@
     customEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
   }
 
-  function setSubscriptionStatus(msg, isError) {
+  function setSubscriptionStatus(msg, tone) {
     if (!subEls.status) return;
     subEls.status.textContent = msg || '';
-    subEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+    subEls.status.classList.remove('ok', 'error', 'loading');
+    if (tone === true || tone === 'error') {
+      subEls.status.classList.add('error');
+    } else if (tone === 'ok') {
+      subEls.status.classList.add('ok');
+    } else if (tone === 'loading') {
+      subEls.status.classList.add('loading');
+    }
   }
 
   function getSubscribeEndpoint() {
@@ -645,19 +654,34 @@
 
   function initSubscriptions() {
     if (!subEls.submit) return;
+    const updateMagDisplay = (value) => {
+      const n = Number(value);
+      const clean = Number.isFinite(n) ? Math.min(10, Math.max(0, n)).toFixed(1) : '5.5';
+      if (subEls.minMagDisplay) subEls.minMagDisplay.textContent = `M${clean}+`;
+      return clean;
+    };
+    const syncMag = (source, target) => {
+      const clean = updateMagDisplay(source.value);
+      if (target && target.value !== clean) target.value = clean;
+    };
+    if (subEls.minMag) updateMagDisplay(subEls.minMag.value);
+    if (subEls.minMagRange && subEls.minMag) {
+      subEls.minMagRange.addEventListener('input', () => syncMag(subEls.minMagRange, subEls.minMag));
+      subEls.minMag.addEventListener('input', () => syncMag(subEls.minMag, subEls.minMagRange));
+    }
     if (subEls.useLocation) {
       subEls.useLocation.addEventListener('click', () => {
         if (!navigator.geolocation) {
           setSubscriptionStatus('Location is not available in this browser.', true);
           return;
         }
-        setSubscriptionStatus('Requesting location...');
+        setSubscriptionStatus('Requesting location...', 'loading');
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             if (subEls.lat) subEls.lat.value = pos.coords.latitude.toFixed(4);
             if (subEls.lon) subEls.lon.value = pos.coords.longitude.toFixed(4);
             if (subEls.radius && !subEls.radius.value) subEls.radius.value = '500';
-            setSubscriptionStatus('Location added.');
+            setSubscriptionStatus('Location added. We will only alert inside that radius.', 'ok');
           },
           (err) => setSubscriptionStatus(`Location failed: ${err.message}`, true)
         );
@@ -679,7 +703,7 @@
       }
       try {
         subEls.submit.disabled = true;
-        setSubscriptionStatus('Creating subscription...');
+        setSubscriptionStatus('Creating subscription...', 'loading');
         const res = await fetch(getSubscribeEndpoint(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -693,7 +717,7 @@
           if (data.troubleshooting) parts.push(data.troubleshooting);
           throw new Error(parts.join(' - '));
         }
-        setSubscriptionStatus(data.message || 'Check your email to confirm alerts.');
+        setSubscriptionStatus(data.message || 'Check your email to confirm alerts.', 'ok');
       } catch (err) {
         setSubscriptionStatus(`Subscription failed: ${err.message}`, true);
       } finally {
