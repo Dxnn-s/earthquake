@@ -14,6 +14,7 @@
   const DEFAULT_TIME_WINDOW_HOURS = 24;
   const MAX_TIME_WINDOW_HOURS = 168;
   let TIME_WINDOW_HOURS = DEFAULT_TIME_WINDOW_HOURS;
+  let MAP_WINDOW_HOURS = MAX_TIME_WINDOW_HOURS;
   
   function getChartColors() {
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
@@ -124,6 +125,8 @@
     freshness: document.getElementById('dataFreshness'),
     map: document.getElementById('earthquakeMap'),
     mapStatus: document.getElementById('mapStatus'),
+    mapWindowSlider: document.getElementById('mapWindowSlider'),
+    mapWindowDisplay: document.getElementById('mapWindowDisplay'),
     mapPlay: document.getElementById('mapPlay'),
     mapTimeSlider: document.getElementById('mapTimeSlider'),
     mapTimeDisplay: document.getElementById('mapTimeDisplay'),
@@ -1431,15 +1434,22 @@
   
   function applyQuickRowsToMain(rows, preset) {
     if (!Array.isArray(rows)) return;
-    const mapped = rows.map(r => ({
-      time: new Date(r.time),
-      time_iso: r.time_iso || (r.time ? r.time.toISOString() : undefined),
-      mag: r.mag,
-      depth: r.depth,
-      place: r.place,
-      region: extractRegion(r.place),
-      v1_id: r.v1_id,
-    }));
+    const mapped = rows.map(r => {
+      const time = r.time instanceof Date ? r.time : new Date(r.time || r.time_utc);
+      return {
+        time,
+        time_iso: r.time_iso || (!Number.isNaN(time.getTime()) ? time.toISOString() : undefined),
+        mag: r.mag,
+        depth: r.depth,
+        place: r.place,
+        region: extractRegion(r.place),
+        v1_id: r.v1_id,
+        sourceEventId: r.sourceEventId || r.canonical_src_event_id || r.src_event_id || r.v1_id || null,
+        latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
+        longitude: Number.isFinite(Number(r.longitude)) ? Number(r.longitude) : null,
+        lastUpdated: r.lastUpdated ? new Date(r.lastUpdated) : parseV1Time(r.last_updated),
+      };
+    });
     const finalRows = cleanRows(mapped);
     // Expand time window to fit query range, but cap at 7 days
     if (finalRows.length > 1) {
@@ -1459,7 +1469,7 @@
     if (slider) slider.value = String(Math.min(MAX_TIME_WINDOW_HOURS, Math.max(1, Math.round(TIME_WINDOW_HOURS))));
     if (display) {
       const h = Math.round(TIME_WINDOW_HOURS);
-      display.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+      display.textContent = formatHoursLabel(h);
     }
   }
 
@@ -1712,6 +1722,29 @@
     return '#10b981';
   }
 
+  function formatHoursLabel(hours) {
+    const h = Math.round(Number(hours) || 1);
+    return h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+  }
+
+  function syncMapWindowSlider() {
+    const h = Math.min(MAX_TIME_WINDOW_HOURS, Math.max(1, Math.round(MAP_WINDOW_HOURS)));
+    MAP_WINDOW_HOURS = h;
+    if (els.mapWindowSlider) els.mapWindowSlider.value = String(h);
+    if (els.mapWindowDisplay) els.mapWindowDisplay.textContent = formatHoursLabel(h);
+  }
+
+  function getMapWindowRows(rows) {
+    const ordered = (rows || [])
+      .filter(d => d.time && !Number.isNaN(d.time.getTime()))
+      .slice()
+      .sort((a, b) => a.time - b.time);
+    if (!ordered.length) return [];
+    const anchor = ordered[ordered.length - 1].time;
+    const start = new Date(anchor.getTime() - MAP_WINDOW_HOURS * 60 * 60 * 1000);
+    return ordered.filter(d => d.time >= start && d.time <= anchor);
+  }
+
   function getTimelineRows(rows) {
     return (rows || [])
       .filter(d =>
@@ -1851,16 +1884,17 @@
       return;
     }
     state.mapLayer.clearLayers();
-    const allMappedRows = getTimelineRows(rows);
-    const visibleRows = getTimelineVisibleRows(rows);
+    const windowRows = getMapWindowRows(rows);
+    const allMappedRows = getTimelineRows(windowRows);
+    const visibleRows = getTimelineVisibleRows(windowRows);
     const mappedRows = (visibleRows || []).filter(d =>
       Number.isFinite(Number(d.latitude)) &&
       Number.isFinite(Number(d.longitude))
     );
     if (els.mapStatus) {
       els.mapStatus.textContent = mappedRows.length
-        ? `${mappedRows.length} of ${allMappedRows.length} mapped event${allMappedRows.length === 1 ? '' : 's'}`
-        : 'No mappable events';
+        ? `${mappedRows.length} of ${allMappedRows.length} mapped event${allMappedRows.length === 1 ? '' : 's'} (${formatHoursLabel(MAP_WINDOW_HOURS).toLowerCase()})`
+        : `No mappable events in ${formatHoursLabel(MAP_WINDOW_HOURS).toLowerCase()}`;
     }
     const bounds = [];
     mappedRows.forEach(d => {
@@ -1958,12 +1992,23 @@
       const syncWindow = () => {
         const h = parseInt(chartWindowSlider.value, 10);
         TIME_WINDOW_HOURS = h;
-        chartWindowDisplay.textContent = h >= 48 && h % 24 === 0 ? `Last ${h / 24}d` : `Last ${h}h`;
+        chartWindowDisplay.textContent = formatHoursLabel(h);
         updateChart();
       };
       chartWindowSlider.addEventListener('input', syncWindow);
     }
 
+    syncMapWindowSlider();
+    if (els.mapWindowSlider) {
+      els.mapWindowSlider.addEventListener('input', (event) => {
+        stopMapPlayback();
+        state.mapTimelineActive = false;
+        state.mapTimelineIndex = 0;
+        MAP_WINDOW_HOURS = Number(event.target.value) || MAX_TIME_WINDOW_HOURS;
+        syncMapWindowSlider();
+        updateMap(filterData());
+      });
+    }
     if (els.mapTimeSlider) {
       els.mapTimeSlider.addEventListener('input', (event) => {
         stopMapPlayback();
@@ -1986,14 +2031,14 @@
           stopMapPlayback();
           return;
         }
-        const rows = getTimelineRows(filterData());
+        const rows = getTimelineRows(getMapWindowRows(filterData()));
         if (rows.length < 2) return;
         state.mapTimelineActive = true;
         if (state.mapTimelineIndex >= rows.length - 1) state.mapTimelineIndex = 0;
         els.mapPlay.textContent = 'Pause';
         updateMap(filterData());
         state.mapTimelineTimer = setInterval(() => {
-          const latestRows = getTimelineRows(filterData());
+          const latestRows = getTimelineRows(getMapWindowRows(filterData()));
           if (!latestRows.length || state.mapTimelineIndex >= latestRows.length - 1) {
             stopMapPlayback();
             return;

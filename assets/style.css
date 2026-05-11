@@ -266,14 +266,36 @@ body {
   font-size: 18px;
 }
 
-.map-timeline {
+.map-controls {
   display: grid;
-  grid-template-columns: auto minmax(160px, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(300px, 1.2fr);
+  gap: 12px;
+  align-items: end;
   margin: 0 0 10px;
 }
 
+.map-window-control,
+.map-timeline {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-window-control {
+  grid-template-columns: auto minmax(140px, 1fr) auto;
+}
+
+.map-window-control label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.map-timeline {
+  grid-template-columns: auto minmax(160px, 1fr) auto auto;
+}
+
+.map-window-control input[type=range],
 .map-timeline input[type=range] {
   width: 100%;
   accent-color: var(--accent);
@@ -1453,6 +1475,8 @@ body {
   .subscription-grid.three-col,
   .subscription-threshold,
   .subscription-map-tools,
+  .map-controls,
+  .map-window-control,
   .map-timeline {
     grid-template-columns: 1fr;
   }
