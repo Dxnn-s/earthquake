@@ -208,6 +208,12 @@
         <h3>Map View</h3>
         <span id="mapStatus" class="muted"></span>
       </div>
+      <div class="map-timeline" aria-label="Map timeline playback controls">
+        <button id="mapPlay" class="btn-ghost" type="button">Play</button>
+        <input id="mapTimeSlider" type="range" min="0" max="0" step="1" value="0" disabled aria-label="Map timeline" />
+        <span id="mapTimeDisplay" class="slider-value">All times</span>
+        <button id="mapShowAll" class="btn-ghost" type="button">Show All</button>
+      </div>
       <div id="earthquakeMap" class="earthquake-map" aria-label="Earthquake map"></div>
     </section>
 

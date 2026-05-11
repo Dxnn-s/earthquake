@@ -266,6 +266,19 @@ body {
   font-size: 18px;
 }
 
+.map-timeline {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.map-timeline input[type=range] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
 .earthquake-map {
   height: 420px;
   width: 100%;
@@ -1439,7 +1452,8 @@ body {
   .subscription-grid.two-col,
   .subscription-grid.three-col,
   .subscription-threshold,
-  .subscription-map-tools {
+  .subscription-map-tools,
+  .map-timeline {
     grid-template-columns: 1fr;
   }
 

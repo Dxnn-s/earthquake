@@ -124,6 +124,10 @@
     freshness: document.getElementById('dataFreshness'),
     map: document.getElementById('earthquakeMap'),
     mapStatus: document.getElementById('mapStatus'),
+    mapPlay: document.getElementById('mapPlay'),
+    mapTimeSlider: document.getElementById('mapTimeSlider'),
+    mapTimeDisplay: document.getElementById('mapTimeDisplay'),
+    mapShowAll: document.getElementById('mapShowAll'),
     summaryCount: document.getElementById('summaryCount'),
     summaryStrongest: document.getElementById('summaryStrongest'),
     summaryDeepest: document.getElementById('summaryDeepest'),
@@ -213,6 +217,9 @@
     map: null,
     mapLayer: null,
     mapFitted: false,
+    mapTimelineActive: false,
+    mapTimelineIndex: 0,
+    mapTimelineTimer: null,
     activeEventId: null,
     baseData: [],
     baseSaved: false,
@@ -389,6 +396,7 @@
       depth: r.best_depth_km != null ? Number(r.best_depth_km) : null,
       place: r.place || 'Unknown location',
       region: extractRegion(r.place),
+      v1_id: r.v1_id || null,
       sourceEventId: r.canonical_src_event_id || r.src_event_id || r.v1_id || null,
       lastUpdated: parseV1Time(r.last_updated),
       latitude: Number.isFinite(Number(r.latitude)) ? Number(r.latitude) : null,
@@ -1704,6 +1712,53 @@
     return '#10b981';
   }
 
+  function getTimelineRows(rows) {
+    return (rows || [])
+      .filter(d =>
+        d.time && !Number.isNaN(d.time.getTime()) &&
+        Number.isFinite(Number(d.latitude)) &&
+        Number.isFinite(Number(d.longitude))
+      )
+      .slice()
+      .sort((a, b) => a.time - b.time);
+  }
+
+  function stopMapPlayback() {
+    if (state.mapTimelineTimer) {
+      clearInterval(state.mapTimelineTimer);
+      state.mapTimelineTimer = null;
+    }
+    if (els.mapPlay) els.mapPlay.textContent = 'Play';
+  }
+
+  function updateMapTimelineControls(rows) {
+    const timelineRows = getTimelineRows(rows);
+    const maxIndex = Math.max(0, timelineRows.length - 1);
+    if (state.mapTimelineIndex > maxIndex) state.mapTimelineIndex = maxIndex;
+    if (els.mapTimeSlider) {
+      els.mapTimeSlider.max = String(maxIndex);
+      els.mapTimeSlider.value = String(state.mapTimelineIndex);
+      els.mapTimeSlider.disabled = timelineRows.length < 2;
+    }
+    if (!state.mapTimelineActive && els.mapTimeDisplay) {
+      els.mapTimeDisplay.textContent = timelineRows.length ? 'All times' : 'No events';
+    } else if (els.mapTimeDisplay) {
+      const current = timelineRows[state.mapTimelineIndex];
+      els.mapTimeDisplay.textContent = current ? fmtTime(current.time) : 'No events';
+    }
+    if (els.mapShowAll) els.mapShowAll.disabled = !state.mapTimelineActive;
+    if (timelineRows.length < 2) stopMapPlayback();
+    return timelineRows;
+  }
+
+  function getTimelineVisibleRows(rows) {
+    const timelineRows = updateMapTimelineControls(rows);
+    if (!state.mapTimelineActive || !timelineRows.length) return rows || [];
+    const current = timelineRows[state.mapTimelineIndex];
+    if (!current) return rows || [];
+    return (rows || []).filter(d => d.time && d.time <= current.time);
+  }
+
   function updateSummary(rows) {
     const viewRows = rows || [];
     if (els.summaryCount) els.summaryCount.textContent = String(viewRows.length);
@@ -1796,13 +1851,15 @@
       return;
     }
     state.mapLayer.clearLayers();
-    const mappedRows = (rows || []).filter(d =>
+    const allMappedRows = getTimelineRows(rows);
+    const visibleRows = getTimelineVisibleRows(rows);
+    const mappedRows = (visibleRows || []).filter(d =>
       Number.isFinite(Number(d.latitude)) &&
       Number.isFinite(Number(d.longitude))
     );
     if (els.mapStatus) {
       els.mapStatus.textContent = mappedRows.length
-        ? `${mappedRows.length} mapped event${mappedRows.length === 1 ? '' : 's'}`
+        ? `${mappedRows.length} of ${allMappedRows.length} mapped event${allMappedRows.length === 1 ? '' : 's'}`
         : 'No mappable events';
     }
     const bounds = [];
@@ -1905,6 +1962,46 @@
         updateChart();
       };
       chartWindowSlider.addEventListener('input', syncWindow);
+    }
+
+    if (els.mapTimeSlider) {
+      els.mapTimeSlider.addEventListener('input', (event) => {
+        stopMapPlayback();
+        state.mapTimelineActive = true;
+        state.mapTimelineIndex = Number(event.target.value) || 0;
+        updateMap(filterData());
+      });
+    }
+    if (els.mapShowAll) {
+      els.mapShowAll.addEventListener('click', () => {
+        stopMapPlayback();
+        state.mapTimelineActive = false;
+        state.mapTimelineIndex = 0;
+        updateMap(filterData());
+      });
+    }
+    if (els.mapPlay) {
+      els.mapPlay.addEventListener('click', () => {
+        if (state.mapTimelineTimer) {
+          stopMapPlayback();
+          return;
+        }
+        const rows = getTimelineRows(filterData());
+        if (rows.length < 2) return;
+        state.mapTimelineActive = true;
+        if (state.mapTimelineIndex >= rows.length - 1) state.mapTimelineIndex = 0;
+        els.mapPlay.textContent = 'Pause';
+        updateMap(filterData());
+        state.mapTimelineTimer = setInterval(() => {
+          const latestRows = getTimelineRows(filterData());
+          if (!latestRows.length || state.mapTimelineIndex >= latestRows.length - 1) {
+            stopMapPlayback();
+            return;
+          }
+          state.mapTimelineIndex += 1;
+          updateMap(filterData());
+        }, 650);
+      });
     }
 
     if (els.hideDuplicates) {
