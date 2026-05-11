@@ -170,6 +170,9 @@
     useLocation: document.getElementById('subUseLocation'),
     submit: document.getElementById('subSubmit'),
     status: document.getElementById('subscriptionStatus'),
+    preview: document.getElementById('subPreview'),
+    presets: Array.from(document.querySelectorAll('.subscription-preset')),
+    areaOptions: Array.from(document.querySelectorAll('.area-option')),
   };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
@@ -479,6 +482,8 @@
 
   function openEventDetail(id, updateHash = true) {
     state.activeEventId = id;
+    const mapTab = document.querySelector('.tab-btn[data-tab="map"]');
+    if (mapTab && !mapTab.classList.contains('active')) mapTab.click();
     const event = findEventById(id);
     renderEventDetail(event);
     if (updateHash && id) {
@@ -654,10 +659,37 @@
 
   function initSubscriptions() {
     if (!subEls.submit) return;
+    let areaMode = 'worldwide';
+    const updateSubscriptionPreview = () => {
+      if (!subEls.preview) return;
+      const mag = Number(subEls.minMag?.value || 5.5).toFixed(1);
+      const hasArea = subEls.lat?.value && subEls.lon?.value && subEls.radius?.value;
+      if (areaMode === 'nearby' || hasArea) {
+        const radius = subEls.radius?.value || '500';
+        subEls.preview.textContent = hasArea
+          ? `You will receive alerts for M${mag} and above within ${radius} km of ${subEls.lat.value}, ${subEls.lon.value}.`
+          : `You will receive alerts for M${mag} and above near you once location is added.`;
+      } else {
+        subEls.preview.textContent = `You will receive worldwide alerts for M${mag} and above.`;
+      }
+    };
+    const setAreaMode = (mode, clearLocation = true) => {
+      areaMode = mode === 'nearby' ? 'nearby' : 'worldwide';
+      subEls.areaOptions.forEach(btn => btn.classList.toggle('active', btn.dataset.area === areaMode));
+      if (areaMode === 'worldwide' && clearLocation) {
+        if (subEls.lat) subEls.lat.value = '';
+        if (subEls.lon) subEls.lon.value = '';
+        if (subEls.radius) subEls.radius.value = '';
+      } else if (areaMode === 'nearby' && subEls.radius && !subEls.radius.value) {
+        subEls.radius.value = '500';
+      }
+      updateSubscriptionPreview();
+    };
     const updateMagDisplay = (value) => {
       const n = Number(value);
       const clean = Number.isFinite(n) ? Math.min(10, Math.max(0, n)).toFixed(1) : '5.5';
       if (subEls.minMagDisplay) subEls.minMagDisplay.textContent = `M${clean}+`;
+      updateSubscriptionPreview();
       return clean;
     };
     const syncMag = (source, target) => {
@@ -669,6 +701,34 @@
       subEls.minMagRange.addEventListener('input', () => syncMag(subEls.minMagRange, subEls.minMag));
       subEls.minMag.addEventListener('input', () => syncMag(subEls.minMag, subEls.minMagRange));
     }
+    subEls.areaOptions.forEach(btn => {
+      btn.addEventListener('click', () => setAreaMode(btn.dataset.area));
+    });
+    [subEls.lat, subEls.lon, subEls.radius].forEach(input => {
+      if (!input) return;
+      input.addEventListener('input', () => {
+        if (subEls.lat?.value || subEls.lon?.value || subEls.radius?.value) {
+          setAreaMode('nearby', false);
+        } else {
+          updateSubscriptionPreview();
+        }
+      });
+    });
+    subEls.presets.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (subEls.minMag) subEls.minMag.value = btn.dataset.mag || '5.5';
+        if (subEls.minMagRange) subEls.minMagRange.value = subEls.minMag.value;
+        updateMagDisplay(subEls.minMag.value);
+        const mode = btn.dataset.area || 'worldwide';
+        setAreaMode(mode, mode === 'worldwide');
+        if (mode === 'nearby' && subEls.radius) subEls.radius.value = btn.dataset.radius || '500';
+        subEls.presets.forEach(preset => preset.classList.toggle('active', preset === btn));
+        updateSubscriptionPreview();
+        if (mode === 'nearby' && !subEls.lat?.value && !subEls.lon?.value) {
+          setSubscriptionStatus('Preset applied. Use My Location to finish the nearby area.', 'loading');
+        }
+      });
+    });
     if (subEls.useLocation) {
       subEls.useLocation.addEventListener('click', () => {
         if (!navigator.geolocation) {
@@ -681,21 +741,23 @@
             if (subEls.lat) subEls.lat.value = pos.coords.latitude.toFixed(4);
             if (subEls.lon) subEls.lon.value = pos.coords.longitude.toFixed(4);
             if (subEls.radius && !subEls.radius.value) subEls.radius.value = '500';
+            setAreaMode('nearby', false);
             setSubscriptionStatus('Location added. We will only alert inside that radius.', 'ok');
           },
           (err) => setSubscriptionStatus(`Location failed: ${err.message}`, true)
         );
       });
     }
+    setAreaMode('worldwide');
     subEls.submit.addEventListener('click', async () => {
       const body = {
         email: subEls.email?.value?.trim(),
         phone: subEls.phone?.value?.trim(),
         carrier: subEls.carrier?.value,
         min_mag: Number(subEls.minMag?.value || 5.5),
-        latitude: optionalNumber(subEls.lat),
-        longitude: optionalNumber(subEls.lon),
-        radius_km: optionalNumber(subEls.radius),
+        latitude: areaMode === 'worldwide' ? '' : optionalNumber(subEls.lat),
+        longitude: areaMode === 'worldwide' ? '' : optionalNumber(subEls.lon),
+        radius_km: areaMode === 'worldwide' ? '' : optionalNumber(subEls.radius),
       };
       if (!body.email && !body.phone) {
         setSubscriptionStatus('Enter an email or phone number.', true);
@@ -723,6 +785,28 @@
       } finally {
         subEls.submit.disabled = false;
       }
+    });
+  }
+
+  function initDashboardTabs() {
+    const buttons = Array.from(document.querySelectorAll('.tab-btn'));
+    const panels = Array.from(document.querySelectorAll('.tab-panel'));
+    if (!buttons.length || !panels.length) return;
+    const activate = (name) => {
+      buttons.forEach(btn => {
+        const active = btn.dataset.tab === name;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      panels.forEach(panel => panel.classList.toggle('active', panel.dataset.panel === name));
+      if (name === 'map' && state.map) {
+        setTimeout(() => state.map.invalidateSize(), 80);
+      }
+    };
+    buttons.forEach(btn => {
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', btn.classList.contains('active') ? 'true' : 'false');
+      btn.addEventListener('click', () => activate(btn.dataset.tab));
     });
   }
   
@@ -1675,6 +1759,7 @@
     initTheme();
     initQuickQueries();
     initSubscriptions();
+    initDashboardTabs();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');

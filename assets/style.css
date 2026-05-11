@@ -89,6 +89,48 @@ body {
   color: #fbbf24;
 }
 
+.dashboard-tabs {
+  max-width: 1100px;
+  margin: 16px auto 0;
+  padding: 0 12px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.tab-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  min-height: 38px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab-btn:hover,
+.tab-btn.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tab-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
 .controls {
   margin: 16px auto;
   padding: 12px;
@@ -1153,6 +1195,48 @@ body {
   align-items: end;
 }
 
+.subscription-presets,
+.subscription-area-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.subscription-preset,
+.area-option {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  min-height: 34px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.subscription-preset:hover,
+.subscription-preset.active,
+.area-option:hover,
+.area-option.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.subscription-preview {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
 .subscription-threshold input[type=range] {
   width: 100%;
   accent-color: var(--accent);
@@ -1192,7 +1276,36 @@ body {
   color: var(--accent);
 }
 
+.developer-panel {
+  max-width: 1100px;
+  margin: 16px auto;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.developer-panel h3,
+.developer-panel p {
+  margin: 0;
+}
+
+.developer-panel p {
+  margin-top: 6px;
+}
+
+.developer-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
 @media (max-width: 768px) {
+  .dashboard-tabs {
+    margin-top: 12px;
+  }
+
   .subscription-hero {
     grid-template-columns: 1fr;
     align-items: start;
