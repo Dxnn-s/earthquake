@@ -75,6 +75,28 @@ function testAlertText(sub) {
   ].join("\n");
 }
 
+function maskRecipient(value) {
+  const raw = String(value || "");
+  if (!raw) return "";
+  if (raw.includes("@")) {
+    const [name, domain] = raw.split("@");
+    return `${name.slice(0, 2)}***@${domain || "unknown"}`;
+  }
+  return `${raw.slice(0, 3)}***${raw.slice(-2)}`;
+}
+
+async function recordDeliveryLog(client, { sub, channel, status, recipient, error }) {
+  await client.query(
+    `
+    INSERT INTO alert_delivery_logs (
+      subscription_id, event_label, channel, status, recipient_hint, error_message
+    )
+    VALUES ($1, $2, $3, $4, $5, $6)
+    `,
+    [sub.id, "test-alert", channel, status, maskRecipient(recipient), error ? String(error).slice(0, 500) : null]
+  );
+}
+
 async function sendSmsGateway(to, body) {
   if (!to) return false;
   return sendMail({
@@ -106,36 +128,57 @@ async function sendTwilioSms(to, body) {
   return true;
 }
 
-async function sendTestAlert(req, sub) {
+async function sendTestAlert(req, client, sub) {
   const manageUrl = `${baseUrl(req)}/api/manage?token=${sub.manage_token || sub.unsubscribe_token}`;
   const text = testAlertText(sub);
   const results = [];
   if (sub.email_enabled && sub.email) {
-    const sent = await sendMail({
-      to: sub.email,
-      subject: "Test earthquake alert",
-      text,
-      html: actionEmailHtml({
-        title: "Test Earthquake Alert",
-        intro: "This is a test message for your earthquake alert subscription.",
-        buttonText: "Manage Settings",
-        buttonUrl: manageUrl,
-        secondaryText: "If you received this, your email alert delivery path is working.",
-        details: [
-          { label: "Threshold", value: `M${Number(sub.min_mag || 5.5).toFixed(1)}+` },
-          { label: "Area", value: alertScope(sub) },
-          { label: "Type", value: "Test alert" },
-        ],
-      }),
-    });
+    let sent = false;
+    let error = "";
+    try {
+      sent = await sendMail({
+        to: sub.email,
+        subject: "Test earthquake alert",
+        text,
+        html: actionEmailHtml({
+          title: "Test Earthquake Alert",
+          intro: "This is a test message for your earthquake alert subscription.",
+          buttonText: "Manage Settings",
+          buttonUrl: manageUrl,
+          secondaryText: "If you received this, your email alert delivery path is working.",
+          details: [
+            { label: "Threshold", value: `M${Number(sub.min_mag || 5.5).toFixed(1)}+` },
+            { label: "Area", value: alertScope(sub) },
+            { label: "Type", value: "Test alert" },
+          ],
+        }),
+      });
+    } catch (err) {
+      error = err.message;
+    }
+    await recordDeliveryLog(client, { sub, channel: "email", status: sent ? "sent" : "failed", recipient: sub.email, error });
     results.push({ channel: "email", sent });
   }
   if (sub.sms_enabled && sub.sms_gateway) {
-    const sent = await sendSmsGateway(sub.sms_gateway, text);
+    let sent = false;
+    let error = "";
+    try {
+      sent = await sendSmsGateway(sub.sms_gateway, text);
+    } catch (err) {
+      error = err.message;
+    }
+    await recordDeliveryLog(client, { sub, channel: "sms_gateway", status: sent ? "sent" : "failed", recipient: sub.sms_gateway, error });
     results.push({ channel: "SMS gateway", sent });
   }
   if (sub.sms_enabled && sub.phone_e164 && !sub.sms_gateway) {
-    const sent = await sendTwilioSms(sub.phone_e164, `TEST earthquake alert: M${Number(sub.min_mag || 5.5).toFixed(1)}+ ${alertScope(sub)}.`);
+    let sent = false;
+    let error = "";
+    try {
+      sent = await sendTwilioSms(sub.phone_e164, `TEST earthquake alert: M${Number(sub.min_mag || 5.5).toFixed(1)}+ ${alertScope(sub)}.`);
+    } catch (err) {
+      error = err.message;
+    }
+    await recordDeliveryLog(client, { sub, channel: "twilio", status: sent ? "sent" : "failed", recipient: sub.phone_e164, error });
     results.push({ channel: "Twilio SMS", sent });
   }
   if (!results.length) {
@@ -257,6 +300,19 @@ function errorPage(req, title, message, status = 400) {
 async function ensureManageColumns(client) {
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS alert_delivery_logs (
+      id BIGSERIAL PRIMARY KEY,
+      subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE SET NULL,
+      v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE SET NULL,
+      event_label TEXT,
+      channel TEXT NOT NULL,
+      status TEXT NOT NULL,
+      recipient_hint TEXT,
+      error_message TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
 }
 
 function inferCarrier(row) {
@@ -313,7 +369,7 @@ module.exports = async (req, res) => {
     const body = parseBody(req);
     if (body.action === "test") {
       try {
-        const result = await sendTestAlert(req, sub);
+        const result = await sendTestAlert(req, client, sub);
         return res.status(result.ok ? 200 : 400).send(page({
           req,
           sub,

@@ -110,6 +110,22 @@ CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
     PRIMARY KEY (subscription_id, v1_id, threshold)
 );
 
+CREATE TABLE IF NOT EXISTS alert_delivery_logs (
+    id BIGSERIAL PRIMARY KEY,
+    subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE SET NULL,
+    v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE SET NULL,
+    event_label TEXT,
+    channel TEXT NOT NULL,
+    status TEXT NOT NULL,
+    recipient_hint TEXT,
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_alert_delivery_logs_created
+    ON alert_delivery_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_alert_delivery_logs_subscription
+    ON alert_delivery_logs (subscription_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS subscription_rate_limits (
     id BIGSERIAL PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -129,6 +145,7 @@ ALTER TABLE v1_membership         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alerts_fired          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_subscriptions   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_alerts_sent ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alert_delivery_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_rate_limits ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "anon_select_clusters" ON earthquake_clusters_v1;

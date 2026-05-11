@@ -809,6 +809,74 @@
       btn.addEventListener('click', () => activate(btn.dataset.tab));
     });
   }
+
+  function initDeliveryLogs() {
+    const refresh = document.getElementById('refreshDeliveryLogs');
+    const body = document.getElementById('deliveryLogBody');
+    const status = document.getElementById('deliveryLogStatus');
+    if (!refresh || !body) return;
+
+    const setLogStatus = (msg, isError = false) => {
+      if (!status) return;
+      status.textContent = msg || '';
+      status.style.color = isError ? '#f87171' : 'var(--muted)';
+    };
+
+    const renderRows = (rows) => {
+      body.innerHTML = '';
+      if (!rows.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.textContent = 'No delivery logs found yet.';
+        tr.appendChild(td);
+        body.appendChild(tr);
+        return;
+      }
+      rows.forEach(row => {
+        const tr = document.createElement('tr');
+        const cells = [
+          row.created_at ? new Date(row.created_at).toLocaleString() : '-',
+          row.channel || '-',
+          row.status || '-',
+          row.recipient_hint || '-',
+          row.event_label || row.v1_id || 'test-alert',
+          row.error_message || '',
+        ];
+        cells.forEach((value, index) => {
+          const td = document.createElement('td');
+          if (index === 2) {
+            const pill = document.createElement('span');
+            pill.className = `delivery-status ${String(value).toLowerCase()}`;
+            pill.textContent = value;
+            td.appendChild(pill);
+          } else {
+            td.textContent = value;
+          }
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+    };
+
+    const loadLogs = async () => {
+      try {
+        refresh.disabled = true;
+        setLogStatus('Loading...');
+        const res = await fetch('/api/delivery-logs?limit=50', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        renderRows(Array.isArray(data.data) ? data.data : []);
+        setLogStatus(`Showing ${data.count || 0} recent delivery attempt(s)`);
+      } catch (err) {
+        setLogStatus(`Failed to load delivery logs: ${err.message}`, true);
+      } finally {
+        refresh.disabled = false;
+      }
+    };
+
+    refresh.addEventListener('click', loadLogs);
+  }
   
   function normalizeApiRows(data) {
     let features = [];
@@ -1760,6 +1828,7 @@
     initQuickQueries();
     initSubscriptions();
     initDashboardTabs();
+    initDeliveryLogs();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');

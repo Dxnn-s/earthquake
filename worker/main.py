@@ -654,6 +654,49 @@ def record_subscription_alert(conn, subscription_id: str, v1_id: str, threshold:
     conn.commit()
 
 
+def mask_recipient(value: Optional[str]) -> str:
+    raw = str(value or "")
+    if not raw:
+        return ""
+    if "@" in raw:
+        name, _, domain = raw.partition("@")
+        return f"{name[:2]}***@{domain or 'unknown'}"
+    return f"{raw[:3]}***{raw[-2:]}"
+
+
+def record_delivery_log(
+    conn,
+    sub: Dict[str, Any],
+    payload: Dict[str, Any],
+    channel: str,
+    status: str,
+    recipient: Optional[str],
+    error: Optional[str] = None,
+) -> None:
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO alert_delivery_logs (
+                    subscription_id, v1_id, event_label, channel, status, recipient_hint, error_message
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    sub.get("id"),
+                    payload.get("v1_id"),
+                    alert_title(payload),
+                    channel,
+                    status,
+                    mask_recipient(recipient),
+                    str(error)[:500] if error else None,
+                ),
+            )
+        conn.commit()
+    except Exception as exc:
+        print(f"[alerts] failed to record delivery log: {exc}")
+
+
 def subscription_body(payload: Dict[str, Any], sub: Dict[str, Any]) -> str:
     unsubscribe_url = f"{PUBLIC_BASE_URL}/api/unsubscribe?token={sub['unsubscribe_token']}" if PUBLIC_BASE_URL else ""
     extra = f"\n\nUnsubscribe: {unsubscribe_url}" if unsubscribe_url else ""
@@ -666,24 +709,31 @@ def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) 
         return
     delivered = False
     if sub.get("email_enabled") and sub.get("email"):
-        delivered = send_smtp_message(
+        sent = send_smtp_message(
             [sub["email"]],
             f"[Earthquake Alert] {alert_title(payload)}",
             subscription_body(payload, sub),
             "subscription email",
-        ) or delivered
+        )
+        record_delivery_log(conn, sub, payload, "email", "sent" if sent else "failed", sub["email"])
+        delivered = sent or delivered
     sms_recipients = []
     if sub.get("sms_enabled") and sub.get("sms_gateway"):
         sms_recipients.append(sub["sms_gateway"])
     if sms_recipients:
-        delivered = send_smtp_message(
+        sent = send_smtp_message(
             sms_recipients,
             f"Earthquake {payload.get('best_mag') or ''}".strip(),
             alert_sms_body(payload),
             "subscription sms",
-        ) or delivered
+        )
+        for recipient in sms_recipients:
+            record_delivery_log(conn, sub, payload, "sms_gateway", "sent" if sent else "failed", recipient)
+        delivered = sent or delivered
     if sub.get("sms_enabled") and sub.get("phone_e164") and not sub.get("sms_gateway"):
-        delivered = send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS") or delivered
+        sent = send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS")
+        record_delivery_log(conn, sub, payload, "twilio", "sent" if sent else "failed", sub["phone_e164"])
+        delivered = sent or delivered
     if delivered:
         record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
     else:

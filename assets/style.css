@@ -1301,6 +1301,41 @@ body {
   margin-top: 14px;
 }
 
+.delivery-log-wrap {
+  margin-top: 18px;
+}
+
+.delivery-log-table th,
+.delivery-log-table td {
+  white-space: nowrap;
+}
+
+.delivery-log-table td:nth-child(5),
+.delivery-log-table td:nth-child(6) {
+  white-space: normal;
+  min-width: 180px;
+}
+
+.delivery-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--input-bg);
+  color: var(--muted);
+}
+
+.delivery-status.sent {
+  color: #34d399;
+}
+
+.delivery-status.failed {
+  color: #f87171;
+}
+
 @media (max-width: 768px) {
   .dashboard-tabs {
     margin-top: 12px;

@@ -483,10 +483,34 @@
     <section id="tab-developer" class="tab-panel" data-panel="developer">
       <section class="developer-panel">
         <h3>Developer Tools</h3>
-        <p class="muted">Use the API testing panel in the header for live endpoint checks. Delivery logs, worker status, and admin metrics are next on the build list.</p>
+        <p class="muted">Use this view for delivery debugging and live endpoint checks.</p>
         <div class="developer-actions">
           <a class="api-link" href="/api/health" target="_blank" rel="noopener">Open API Health</a>
           <a class="api-link" href="/api/alerts" target="_blank" rel="noopener">Open Alert Feed</a>
+          <button id="refreshDeliveryLogs" class="btn-ghost" type="button">Refresh Delivery Logs</button>
+        </div>
+        <div class="delivery-log-wrap">
+          <div class="table-header">
+            <h4>Recent Alert Delivery</h4>
+            <span id="deliveryLogStatus" class="muted"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="delivery-log-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Channel</th>
+                  <th>Status</th>
+                  <th>Recipient</th>
+                  <th>Event</th>
+                  <th>Error</th>
+                </tr>
+              </thead>
+              <tbody id="deliveryLogBody">
+                <tr><td colspan="6">No delivery logs loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </section>
