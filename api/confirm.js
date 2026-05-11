@@ -6,6 +6,9 @@ function baseUrl(req) {
 }
 
 module.exports = async (req, res) => {
+  if (!process.env.DATABASE_URL) {
+    return res.status(500).send(statusPage({ title: "Setup Needed", message: "DATABASE_URL is not configured.", status: "error", actionUrl: baseUrl(req) }));
+  }
   const token = String(req.query.token || "");
   if (!token) return res.status(400).send(statusPage({ title: "Missing Token", message: "This confirmation link is incomplete.", status: "error", actionUrl: baseUrl(req) }));
   const client = await getPool().connect();

@@ -7,6 +7,16 @@ function parseLimit(value) {
 }
 
 async function ensureDeliveryLogSchema(client) {
+  const { rows } = await client.query(`
+    SELECT
+      to_regclass('alert_subscriptions') AS subscriptions_table,
+      to_regclass('earthquake_clusters_v1') AS earthquakes_table
+  `);
+  if (!rows[0]?.subscriptions_table || !rows[0]?.earthquakes_table) {
+    const err = new Error("Required subscription or earthquake tables are missing");
+    err.code = "MISSING_REQUIRED_TABLES";
+    throw err;
+  }
   await client.query(`
     CREATE TABLE IF NOT EXISTS alert_delivery_logs (
       id BIGSERIAL PRIMARY KEY,
@@ -48,6 +58,14 @@ module.exports = async (req, res) => {
     return res.status(200).json({ data: rows, count: rows.length });
   } catch (err) {
     console.error("Delivery logs query error:", err);
+    if (err.code === "MISSING_REQUIRED_TABLES" || err.code === "42P01") {
+      return res.status(200).json({
+        data: [],
+        count: 0,
+        setup_required: true,
+        message: "Run db/schema.sql or db/migrations/003_alert_subscriptions.sql to enable delivery logs.",
+      });
+    }
     return res.status(500).json({
       error: "Failed to load delivery logs",
       message: err.message,

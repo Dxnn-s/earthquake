@@ -1,0 +1,13 @@
+# Vercel production uses the Node serverless handlers in api/*.js.
+# These FastAPI/Docker files are for local Docker and Render deployments only;
+# excluding them prevents Vercel from trying to build an extra Python function.
+api/main.py
+api/requirements.txt
+api/Dockerfile
+api/__init__.py
+
+# Local-only project files.
+.env
+.vscode/
+node_modules/
+data/
