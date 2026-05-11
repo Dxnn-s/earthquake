@@ -1,4 +1,5 @@
 const { getPool } = require("./db");
+const { actionEmailHtml, sendMail } = require("./mailer");
 
 const CARRIER_GATEWAYS = {
   att: "txt.att.net",
@@ -58,6 +59,93 @@ function checked(value) {
   return value ? "checked" : "";
 }
 
+function alertScope(sub) {
+  if (sub.latitude == null || sub.longitude == null || sub.radius_km == null) return "Worldwide";
+  return `Within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(4)}, ${Number(sub.longitude).toFixed(4)}`;
+}
+
+function testAlertText(sub) {
+  return [
+    "This is a test earthquake alert.",
+    "",
+    `Threshold: M${Number(sub.min_mag || 5.5).toFixed(1)}+`,
+    `Area: ${alertScope(sub)}`,
+    "",
+    "If you received this, your alert delivery path is working.",
+  ].join("\n");
+}
+
+async function sendSmsGateway(to, body) {
+  if (!to) return false;
+  return sendMail({
+    to,
+    subject: "Earthquake test",
+    text: body,
+  });
+}
+
+async function sendTwilioSms(to, body) {
+  if (!to) return false;
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_FROM_NUMBER;
+  if (!sid || !token || !from || typeof fetch !== "function") return false;
+  const params = new URLSearchParams({ From: from, To: to, Body: body });
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Twilio HTTP ${res.status}${text ? `: ${text.slice(0, 160)}` : ""}`);
+  }
+  return true;
+}
+
+async function sendTestAlert(req, sub) {
+  const manageUrl = `${baseUrl(req)}/api/manage?token=${sub.manage_token || sub.unsubscribe_token}`;
+  const text = testAlertText(sub);
+  const results = [];
+  if (sub.email_enabled && sub.email) {
+    const sent = await sendMail({
+      to: sub.email,
+      subject: "Test earthquake alert",
+      text,
+      html: actionEmailHtml({
+        title: "Test Earthquake Alert",
+        intro: "This is a test message for your earthquake alert subscription.",
+        buttonText: "Manage Settings",
+        buttonUrl: manageUrl,
+        secondaryText: "If you received this, your email alert delivery path is working.",
+        details: [
+          { label: "Threshold", value: `M${Number(sub.min_mag || 5.5).toFixed(1)}+` },
+          { label: "Area", value: alertScope(sub) },
+          { label: "Type", value: "Test alert" },
+        ],
+      }),
+    });
+    results.push({ channel: "email", sent });
+  }
+  if (sub.sms_enabled && sub.sms_gateway) {
+    const sent = await sendSmsGateway(sub.sms_gateway, text);
+    results.push({ channel: "SMS gateway", sent });
+  }
+  if (sub.sms_enabled && sub.phone_e164 && !sub.sms_gateway) {
+    const sent = await sendTwilioSms(sub.phone_e164, `TEST earthquake alert: M${Number(sub.min_mag || 5.5).toFixed(1)}+ ${alertScope(sub)}.`);
+    results.push({ channel: "Twilio SMS", sent });
+  }
+  if (!results.length) {
+    return { ok: false, message: "No active delivery channel is configured for this subscription." };
+  }
+  const sentChannels = results.filter(r => r.sent).map(r => r.channel);
+  if (sentChannels.length) return { ok: true, message: `Test alert sent through: ${sentChannels.join(", ")}.` };
+  return { ok: false, message: "Test alert could not be sent. Check SMTP/Twilio environment variables and provider logs." };
+}
+
 function page({ req, sub, token, message = "", error = "" }) {
   const formToken = escapeHtml(token || sub.manage_token || sub.unsubscribe_token);
   const homeUrl = escapeHtml(baseUrl(req));
@@ -99,7 +187,7 @@ function page({ req, sub, token, message = "", error = "" }) {
       <main>
         <section>
           <h1>Manage Earthquake Alerts</h1>
-          <p>${active ? "This alert is active." : "This alert is paused or unsubscribed."} Update the rule below, then save your changes.</p>
+          <p>${active ? "This alert is active." : "This alert is paused or unsubscribed."} Update the rule below, then save your changes. Test alerts use the saved settings shown here.</p>
           ${message ? `<div class="notice ok">${escapeHtml(message)}</div>` : ""}
           ${error ? `<div class="notice err">${escapeHtml(error)}</div>` : ""}
           <form method="post" action="/api/manage">
@@ -148,6 +236,7 @@ function page({ req, sub, token, message = "", error = "" }) {
             </label>
             <div class="actions">
               <button type="submit">Save Changes</button>
+              <button type="submit" name="action" value="test" style="background:#0f172a;">Send Test Alert</button>
               <a class="button danger" href="${escapeHtml(unsubUrl)}">Unsubscribe</a>
               <a class="secondary" href="${homeUrl}">Back to dashboard</a>
             </div>
@@ -222,6 +311,27 @@ module.exports = async (req, res) => {
     }
 
     const body = parseBody(req);
+    if (body.action === "test") {
+      try {
+        const result = await sendTestAlert(req, sub);
+        return res.status(result.ok ? 200 : 400).send(page({
+          req,
+          sub,
+          token,
+          message: result.ok ? result.message : "",
+          error: result.ok ? "" : result.message,
+        }));
+      } catch (err) {
+        console.error("Test alert error:", err);
+        return res.status(500).send(page({
+          req,
+          sub,
+          token,
+          error: `Test alert failed: ${err.message}`,
+        }));
+      }
+    }
+
     const email = String(body.email || "").trim().toLowerCase() || null;
     const phoneInput = String(body.phone || "").trim();
     const phoneE164 = cleanPhone(phoneInput);
