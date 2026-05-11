@@ -102,6 +102,13 @@ Per-subscriber alerts
 - The worker checks confirmed subscriptions after each V1 update and records deliveries in `subscription_alerts_sent` to prevent duplicate messages.
 - The scheduled GitHub Actions worker applies `db/migrations/003_alert_subscriptions.sql` before ingesting so the subscription tables stay available.
 
+Analysis forecasts
+------------------
+- `/api/predictions` runs the first baseline model, `baseline_rate_poisson_v1`, against recent V1 events.
+- Outputs include expected event count, M3+/M5+/M6+ probabilities, anomaly ratio, risk score, model metadata, and explanations.
+- `db/migrations/004_prediction_runs.sql` adds optional prediction-run storage for comparing model versions over time.
+- Future Professor Gu equations should plug into the same output contract as a new `model_id`, leaving the dashboard/API shape stable.
+
 What remains manual
 -------------------
 - Supabase project creation + PostGIS enable + running `db/schema.sql` (cannot be done from here without your credentials).

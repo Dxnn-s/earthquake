@@ -380,6 +380,115 @@ body {
   overflow-wrap: anywhere;
 }
 
+.analysis-section {
+  margin: 16px auto;
+  max-width: 1100px;
+  padding: 0 12px 20px;
+}
+
+.analysis-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.analysis-header h3,
+.analysis-header p {
+  margin: 0;
+}
+
+.analysis-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.analysis-controls label {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 10px;
+}
+
+.analysis-controls input,
+.analysis-controls select {
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 8px 10px;
+}
+
+.analysis-status {
+  min-height: 18px;
+  margin-bottom: 10px;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.analysis-card,
+.analysis-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.analysis-card strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.analysis-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(280px, 1.2fr);
+  gap: 12px;
+}
+
+.analysis-panel h4 {
+  margin: 0 0 10px;
+}
+
+.analysis-bands {
+  display: grid;
+  gap: 8px;
+}
+
+.analysis-band {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.analysis-band:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.analysis-explanation {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .quick-queries {
   margin: 16px auto;
   max-width: 1100px;
@@ -1475,10 +1584,18 @@ body {
   .subscription-grid.three-col,
   .subscription-threshold,
   .subscription-map-tools,
+  .analysis-header,
+  .analysis-controls,
+  .analysis-grid,
+  .analysis-detail-grid,
   .map-controls,
   .map-window-control,
   .map-timeline {
     grid-template-columns: 1fr;
+  }
+
+  .analysis-header {
+    flex-direction: column;
   }
 
   .subscription-group-head,

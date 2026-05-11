@@ -188,6 +188,21 @@
     presets: Array.from(document.querySelectorAll('.subscription-preset')),
     areaOptions: Array.from(document.querySelectorAll('.area-option')),
   };
+
+  const analysisEls = {
+    run: document.getElementById('analysisRun'),
+    region: document.getElementById('analysisRegion'),
+    horizon: document.getElementById('analysisHorizon'),
+    minMag: document.getElementById('analysisMinMag'),
+    lookback: document.getElementById('analysisLookback'),
+    status: document.getElementById('analysisStatus'),
+    expected: document.getElementById('analysisExpected'),
+    risk: document.getElementById('analysisRisk'),
+    m5: document.getElementById('analysisM5'),
+    anomaly: document.getElementById('analysisAnomaly'),
+    bands: document.getElementById('analysisBands'),
+    explanation: document.getElementById('analysisExplanation'),
+  };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
   // Scope the custom builder controls to their container to avoid clashing with dev-tools inputs
@@ -547,6 +562,20 @@
         els.region.value = 'All';
       }
     }
+    syncAnalysisRegions();
+  }
+
+  function syncAnalysisRegions() {
+    if (!analysisEls.region) return;
+    const current = analysisEls.region.value || 'All';
+    analysisEls.region.innerHTML = '';
+    (state.regions.length ? state.regions : ['All']).forEach(region => {
+      const opt = document.createElement('option');
+      opt.value = region;
+      opt.textContent = region === 'All' ? 'All regions' : region;
+      analysisEls.region.appendChild(opt);
+    });
+    analysisEls.region.value = state.regions.includes(current) ? current : 'All';
   }
   
   function setMainData(data, label) {
@@ -931,6 +960,75 @@
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', btn.classList.contains('active') ? 'true' : 'false');
       btn.addEventListener('click', () => activate(btn.dataset.tab));
+    });
+  }
+
+  function pct(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? `${Math.round(n * 100)}%` : '-';
+  }
+
+  function setAnalysisStatus(message, isError = false) {
+    if (!analysisEls.status) return;
+    analysisEls.status.textContent = message || '';
+    analysisEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+
+  function renderPrediction(data) {
+    const p = data.predictions || {};
+    if (analysisEls.expected) analysisEls.expected.textContent = Number.isFinite(Number(p.expected_events)) ? String(p.expected_events) : '-';
+    if (analysisEls.risk) analysisEls.risk.textContent = Number.isFinite(Number(p.risk_score)) ? `${p.risk_score}/100` : '-';
+    if (analysisEls.m5) analysisEls.m5.textContent = pct(p.prob_m5_plus);
+    if (analysisEls.anomaly) analysisEls.anomaly.textContent = Number.isFinite(Number(p.anomaly_ratio)) ? `${p.anomaly_ratio}x` : '-';
+    if (analysisEls.bands) {
+      analysisEls.bands.innerHTML = [
+        ['M3+', p.prob_m3_plus],
+        ['M5+', p.prob_m5_plus],
+        ['M6+', p.prob_m6_plus],
+      ].map(([label, value]) => `
+        <div class="analysis-band">
+          <span>${escapeHtml(label)}</span>
+          <strong>${escapeHtml(pct(value))}</strong>
+        </div>
+      `).join('');
+    }
+    if (analysisEls.explanation) {
+      analysisEls.explanation.innerHTML = (data.explanation || [])
+        .map(item => `<li>${escapeHtml(item)}</li>`)
+        .join('');
+    }
+    setAnalysisStatus(`${data.model_id} generated ${relativeAge(new Date(data.generated_at))}. ${data.caveat || ''}`);
+  }
+
+  async function runAnalysisForecast() {
+    if (!analysisEls.run) return;
+    const params = new URLSearchParams({
+      region: analysisEls.region?.value || 'All',
+      horizon_hours: analysisEls.horizon?.value || '24',
+      minmag: analysisEls.minMag?.value || '2.5',
+      lookback_days: analysisEls.lookback?.value || '30',
+    });
+    try {
+      analysisEls.run.disabled = true;
+      setAnalysisStatus('Running baseline forecast...');
+      const res = await fetch(`/api/predictions?${params}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      renderPrediction(data);
+    } catch (err) {
+      setAnalysisStatus(`Forecast failed: ${err.message}`, true);
+    } finally {
+      analysisEls.run.disabled = false;
+    }
+  }
+
+  function initAnalysis() {
+    if (!analysisEls.run) return;
+    syncAnalysisRegions();
+    analysisEls.run.addEventListener('click', runAnalysisForecast);
+    [analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
+      if (!input) return;
+      input.addEventListener('change', runAnalysisForecast);
     });
   }
 
@@ -2121,6 +2219,7 @@
     initTheme();
     initQuickQueries();
     initSubscriptions();
+    initAnalysis();
     initDashboardTabs();
     initDeliveryLogs();
     try {
@@ -2171,6 +2270,7 @@
       bindControls();
       updateChart();
       loadSystemStatus();
+      runAnalysisForecast();
       const hashEventId = getEventIdFromHash();
       if (hashEventId) openEventDetail(hashEventId, false);
     } catch (err) {
