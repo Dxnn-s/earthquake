@@ -24,21 +24,72 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function actionEmailHtml({ title, intro, buttonText, buttonUrl, secondaryText }) {
+function linkRow(label, url) {
+  if (!url) return "";
+  return `
+    <tr>
+      <td style="padding:8px 0;color:#64748b;font-size:12px;font-weight:700;width:96px;">${escapeHtml(label)}</td>
+      <td style="padding:8px 0;">
+        <a href="${escapeHtml(url)}" style="color:#2563eb;font-size:12px;line-height:1.5;word-break:break-all;text-decoration:none;">${escapeHtml(url)}</a>
+      </td>
+    </tr>`;
+}
+
+function actionEmailHtml({
+  title,
+  intro,
+  buttonText,
+  buttonUrl,
+  secondaryText,
+  secondaryButtonText,
+  secondaryButtonUrl,
+  footerLinks = [],
+  details = [],
+}) {
+  const detailRows = details
+    .filter(item => item && item.label)
+    .map(item => `
+      <tr>
+        <td style="padding:10px 0;color:#64748b;font-size:13px;font-weight:700;">${escapeHtml(item.label)}</td>
+        <td style="padding:10px 0;color:#0f172a;font-size:13px;font-weight:800;text-align:right;">${escapeHtml(item.value ?? "-")}</td>
+      </tr>`)
+    .join("");
+  const fallbackLinks = [
+    { label: buttonText || "Primary", url: buttonUrl },
+    ...(secondaryButtonUrl ? [{ label: secondaryButtonText || "Manage", url: secondaryButtonUrl }] : []),
+    ...footerLinks,
+  ];
   return `<!doctype html>
-  <html>
-    <body style="margin:0;background:#f0f4f8;font-family:Arial,sans-serif;color:#1a2744;">
-      <div style="max-width:560px;margin:0 auto;padding:28px 16px;">
-        <div style="background:#ffffff;border:1px solid #c5d2e6;border-radius:10px;padding:24px;">
-          <h1 style="font-size:22px;margin:0 0 10px;">${escapeHtml(title)}</h1>
-          <p style="font-size:15px;line-height:1.5;margin:0 0 18px;color:#4a5e80;">${escapeHtml(intro)}</p>
-          <p style="margin:24px 0;">
-            <a href="${escapeHtml(buttonUrl)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700;display:inline-block;">
+  <html lang="en">
+    <body style="margin:0;background:#eef3f8;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+      <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(intro)}</div>
+      <div style="max-width:620px;margin:0 auto;padding:30px 16px;">
+        <div style="background:#0f172a;border-radius:14px 14px 0 0;padding:20px 24px;">
+          <div style="color:#93c5fd;font-size:12px;font-weight:800;letter-spacing:0;text-transform:uppercase;">GUIEP Earthquake Alerts</div>
+          <h1 style="color:#ffffff;font-size:24px;line-height:1.2;margin:8px 0 0;">${escapeHtml(title)}</h1>
+        </div>
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-top:0;border-radius:0 0 14px 14px;padding:24px;">
+          <p style="font-size:15px;line-height:1.55;margin:0 0 20px;color:#475569;">${escapeHtml(intro)}</p>
+          ${detailRows ? `
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin:0 0 22px;">
+              <tbody>${detailRows}</tbody>
+            </table>
+          ` : ""}
+          <div style="margin:22px 0 12px;">
+            <a href="${escapeHtml(buttonUrl)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:13px 18px;border-radius:9px;font-weight:800;display:inline-block;">
               ${escapeHtml(buttonText)}
             </a>
-          </p>
-          <p style="font-size:12px;line-height:1.5;color:#4a5e80;margin:18px 0 0;">${escapeHtml(secondaryText || "If the button does not work, copy and paste the link below into your browser:")}</p>
-          <p style="font-size:12px;line-height:1.5;word-break:break-all;color:#2563eb;margin:8px 0 0;">${escapeHtml(buttonUrl)}</p>
+            ${secondaryButtonUrl ? `
+              <a href="${escapeHtml(secondaryButtonUrl)}" style="background:#ffffff;color:#2563eb;text-decoration:none;padding:12px 16px;border-radius:9px;border:1px solid #bfdbfe;font-weight:800;display:inline-block;margin-left:8px;">
+                ${escapeHtml(secondaryButtonText || "Manage")}
+              </a>
+            ` : ""}
+          </div>
+          <p style="font-size:13px;line-height:1.5;color:#64748b;margin:18px 0;">${escapeHtml(secondaryText || "If a button does not work, use one of the links below.")}</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border-top:1px solid #e2e8f0;margin-top:18px;padding-top:8px;">
+            <tbody>${fallbackLinks.map(item => linkRow(item.label, item.url)).join("")}</tbody>
+          </table>
+          <p style="font-size:11px;line-height:1.5;color:#94a3b8;margin:20px 0 0;">You received this because someone created an earthquake alert subscription with this contact method.</p>
         </div>
       </div>
     </body>

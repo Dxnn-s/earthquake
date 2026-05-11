@@ -210,6 +210,9 @@ module.exports = async (req, res) => {
   const manageUrl = `${baseUrl(req)}/api/manage?token=${manageToken}`;
   const unsubscribeUrl = `${baseUrl(req)}/api/unsubscribe?token=${unsubscribeToken}`;
   const confirmedAt = email ? null : new Date();
+  const scopeText = lat !== null && lon !== null && radiusKm !== null
+    ? `Within ${radiusKm} km of ${lat.toFixed(4)}, ${lon.toFixed(4)}`
+    : "Worldwide";
 
   let client;
   try {
@@ -268,7 +271,17 @@ module.exports = async (req, res) => {
           intro: `You're almost set. Confirm this subscription to receive earthquake alerts at magnitude ${minMag.toFixed(1)} and above.`,
           buttonText: "Confirm Alerts",
           buttonUrl: confirmUrl,
-          secondaryText: `After confirming, manage this alert here: ${manageUrl}. You can unsubscribe any time: ${unsubscribeUrl}`,
+          secondaryButtonText: "Manage Settings",
+          secondaryButtonUrl: manageUrl,
+          secondaryText: "After confirming, you can manage, pause, or unsubscribe from this alert any time.",
+          details: [
+            { label: "Threshold", value: `M${minMag.toFixed(1)}+` },
+            { label: "Area", value: scopeText },
+            { label: "Delivery", value: [email ? "Email" : "", smsEnabled ? "SMS" : ""].filter(Boolean).join(" + ") || "Alert" },
+          ],
+          footerLinks: [
+            { label: "Unsubscribe", url: unsubscribeUrl },
+          ],
         }),
       }).catch((err) => {
         console.error("Confirmation email failed:", err);
