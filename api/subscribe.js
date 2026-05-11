@@ -87,18 +87,22 @@ async function ensureSubscriptionSchema(client) {
       email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       sms_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       confirm_token TEXT NOT NULL UNIQUE,
+      manage_token TEXT UNIQUE,
       unsubscribe_token TEXT NOT NULL UNIQUE,
       confirmed_at TIMESTAMPTZ,
+      paused_at TIMESTAMPTZ,
       unsubscribed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
     )
   `);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
-    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
+    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND paused_at IS NULL
   `);
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag
@@ -200,8 +204,10 @@ module.exports = async (req, res) => {
 
   const id = crypto.randomUUID();
   const confirmToken = crypto.randomBytes(24).toString("hex");
+  const manageToken = crypto.randomBytes(24).toString("hex");
   const unsubscribeToken = crypto.randomBytes(24).toString("hex");
   const confirmUrl = `${baseUrl(req)}/api/confirm?token=${confirmToken}`;
+  const manageUrl = `${baseUrl(req)}/api/manage?token=${manageToken}`;
   const unsubscribeUrl = `${baseUrl(req)}/api/unsubscribe?token=${unsubscribeToken}`;
   const confirmedAt = email ? null : new Date();
 
@@ -235,11 +241,11 @@ module.exports = async (req, res) => {
       `
       INSERT INTO alert_subscriptions (
         id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-        email_enabled, sms_enabled, confirm_token, unsubscribe_token, confirmed_at
+        email_enabled, sms_enabled, confirm_token, manage_token, unsubscribe_token, confirmed_at
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
       `,
-      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, confirmToken, unsubscribeToken, confirmedAt]
+      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, confirmToken, manageToken, unsubscribeToken, confirmedAt]
     );
   } catch (err) {
     console.error("Subscribe error:", err);
@@ -256,13 +262,13 @@ module.exports = async (req, res) => {
     ? await sendMail({
         to: email,
         subject: "Confirm earthquake alerts",
-        text: `Confirm your earthquake alert subscription:\n${confirmUrl}\n\nUnsubscribe any time:\n${unsubscribeUrl}`,
+        text: `Confirm your earthquake alert subscription:\n${confirmUrl}\n\nManage your alert settings:\n${manageUrl}\n\nUnsubscribe any time:\n${unsubscribeUrl}`,
         html: actionEmailHtml({
           title: "Confirm earthquake alerts",
           intro: `You're almost set. Confirm this subscription to receive earthquake alerts at magnitude ${minMag.toFixed(1)} and above.`,
           buttonText: "Confirm Alerts",
           buttonUrl: confirmUrl,
-          secondaryText: `You can unsubscribe any time. Unsubscribe link: ${unsubscribeUrl}`,
+          secondaryText: `After confirming, manage this alert here: ${manageUrl}. You can unsubscribe any time: ${unsubscribeUrl}`,
         }),
       }).catch((err) => {
         console.error("Confirmation email failed:", err);
@@ -274,6 +280,7 @@ module.exports = async (req, res) => {
     ok: true,
     confirmation_required: !!email,
     confirmation_email_sent: sent,
+    manage_url: manageUrl,
     message: email
       ? (sent ? "Check your email to confirm alerts." : "Subscription created; SMTP is not configured for confirmation email.")
       : "Phone alert subscription is active.",

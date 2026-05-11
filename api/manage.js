@@ -1,0 +1,276 @@
+const { getPool } = require("./db");
+
+const CARRIER_GATEWAYS = {
+  att: "txt.att.net",
+  verizon: "vtext.com",
+  tmobile: "tmomail.net",
+  sprint: "messaging.sprintpcs.com",
+};
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function baseUrl(req) {
+  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+}
+
+function cleanPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return "";
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
+function displayPhone(phoneE164) {
+  return String(phoneE164 || "").replace(/^\+1/, "");
+}
+
+function smsGateway(phoneE164, carrier) {
+  const gateway = CARRIER_GATEWAYS[String(carrier || "").toLowerCase()];
+  if (!gateway || !phoneE164) return null;
+  return `${phoneE164.replace(/^\+1/, "")}@${gateway}`;
+}
+
+function parseBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string" && req.body.trim()) {
+    const type = String(req.headers["content-type"] || "");
+    if (type.includes("application/json")) return JSON.parse(req.body);
+    return Object.fromEntries(new URLSearchParams(req.body));
+  }
+  return {};
+}
+
+function selected(value, current) {
+  return String(value) === String(current || "") ? "selected" : "";
+}
+
+function checked(value) {
+  return value ? "checked" : "";
+}
+
+function page({ req, sub, token, message = "", error = "" }) {
+  const formToken = escapeHtml(token || sub.manage_token || sub.unsubscribe_token);
+  const homeUrl = escapeHtml(baseUrl(req));
+  const active = !sub.paused_at && !sub.unsubscribed_at;
+  const unsubUrl = `${baseUrl(req)}/api/unsubscribe?token=${encodeURIComponent(sub.unsubscribe_token)}`;
+  return `<!doctype html>
+  <html lang="en">
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>Manage Earthquake Alerts</title>
+      <style>
+        :root { color-scheme: light dark; }
+        body { margin:0; background:#f0f4f8; color:#1a2744; font-family:system-ui,-apple-system,Segoe UI,sans-serif; }
+        main { min-height:100vh; display:grid; place-items:center; padding:24px; }
+        section { width:min(760px,100%); background:#fff; border:1px solid #c5d2e6; border-radius:10px; padding:24px; box-shadow:0 10px 30px rgba(26,39,68,.08); }
+        h1 { margin:0; font-size:26px; }
+        p { color:#4a5e80; line-height:1.5; }
+        form { display:grid; gap:16px; margin-top:18px; }
+        fieldset { border:1px solid #d7e0ef; border-radius:8px; padding:14px; }
+        legend { font-weight:800; padding:0 6px; }
+        label { display:grid; gap:6px; font-size:13px; font-weight:800; color:#4a5e80; }
+        input, select { min-height:40px; border:1px solid #c5d2e6; border-radius:8px; padding:8px 10px; font:inherit; }
+        .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+        .three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+        .check { display:flex; align-items:center; gap:8px; font-weight:800; color:#1a2744; }
+        .check input { min-height:auto; }
+        .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+        button, a.button { border:0; border-radius:8px; background:#2563eb; color:#fff; padding:11px 16px; font-weight:800; text-decoration:none; cursor:pointer; }
+        a.secondary { color:#2563eb; font-weight:800; }
+        .danger { background:#dc2626; }
+        .notice { padding:10px 12px; border-radius:8px; font-weight:800; }
+        .ok { background:#dcfce7; color:#166534; }
+        .err { background:#fee2e2; color:#991b1b; }
+        @media (max-width: 640px) { .grid, .three { grid-template-columns:1fr; } }
+      </style>
+    </head>
+    <body>
+      <main>
+        <section>
+          <h1>Manage Earthquake Alerts</h1>
+          <p>${active ? "This alert is active." : "This alert is paused or unsubscribed."} Update the rule below, then save your changes.</p>
+          ${message ? `<div class="notice ok">${escapeHtml(message)}</div>` : ""}
+          ${error ? `<div class="notice err">${escapeHtml(error)}</div>` : ""}
+          <form method="post" action="/api/manage">
+            <input type="hidden" name="token" value="${formToken}" />
+            <fieldset>
+              <legend>Delivery</legend>
+              <div class="grid">
+                <label>Email
+                  <input type="email" name="email" value="${escapeHtml(sub.email || "")}" />
+                </label>
+                <label>Phone
+                  <input type="tel" name="phone" value="${escapeHtml(displayPhone(sub.phone_e164))}" />
+                </label>
+                <label>Carrier
+                  <select name="carrier">
+                    <option value="" ${selected("", sub.carrier)}>Twilio or none</option>
+                    <option value="att" ${selected("att", sub.carrier)}>AT&amp;T gateway</option>
+                    <option value="verizon" ${selected("verizon", sub.carrier)}>Verizon gateway</option>
+                    <option value="tmobile" ${selected("tmobile", sub.carrier)}>T-Mobile gateway</option>
+                    <option value="sprint" ${selected("sprint", sub.carrier)}>Sprint gateway</option>
+                  </select>
+                </label>
+                <label>Minimum magnitude
+                  <input type="number" name="min_mag" min="0" max="10" step="0.1" value="${escapeHtml(Number(sub.min_mag || 5.5).toFixed(1))}" />
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Location Filter</legend>
+              <p>Leave latitude, longitude, and radius blank for worldwide alerts.</p>
+              <div class="grid three">
+                <label>Latitude
+                  <input type="number" name="latitude" step="0.0001" value="${escapeHtml(sub.latitude ?? "")}" />
+                </label>
+                <label>Longitude
+                  <input type="number" name="longitude" step="0.0001" value="${escapeHtml(sub.longitude ?? "")}" />
+                </label>
+                <label>Radius km
+                  <input type="number" name="radius_km" min="1" step="1" value="${escapeHtml(sub.radius_km ?? "")}" />
+                </label>
+              </div>
+            </fieldset>
+            <label class="check">
+              <input type="checkbox" name="paused" value="1" ${checked(sub.paused_at)} />
+              Pause this alert
+            </label>
+            <div class="actions">
+              <button type="submit">Save Changes</button>
+              <a class="button danger" href="${escapeHtml(unsubUrl)}">Unsubscribe</a>
+              <a class="secondary" href="${homeUrl}">Back to dashboard</a>
+            </div>
+          </form>
+        </section>
+      </main>
+    </body>
+  </html>`;
+}
+
+function errorPage(req, title, message, status = 400) {
+  return {
+    status,
+    html: `<!doctype html><html><body style="font-family:system-ui;padding:32px;background:#f0f4f8;color:#1a2744;"><main style="max-width:620px;margin:auto;background:#fff;border:1px solid #c5d2e6;border-radius:10px;padding:24px;"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><a href="${escapeHtml(baseUrl(req))}">Back to dashboard</a></main></body></html>`,
+  };
+}
+
+async function ensureManageColumns(client) {
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
+}
+
+function inferCarrier(row) {
+  const gateway = String(row.sms_gateway || "");
+  if (gateway.endsWith("@txt.att.net")) return "att";
+  if (gateway.endsWith("@vtext.com")) return "verizon";
+  if (gateway.endsWith("@tmomail.net")) return "tmobile";
+  if (gateway.endsWith("@messaging.sprintpcs.com")) return "sprint";
+  return "";
+}
+
+async function loadSubscription(client, token) {
+  const { rows } = await client.query(
+    `
+    SELECT *
+    FROM alert_subscriptions
+    WHERE manage_token = $1 OR (manage_token IS NULL AND unsubscribe_token = $1)
+    LIMIT 1
+    `,
+    [token]
+  );
+  const row = rows[0];
+  if (row) row.carrier = inferCarrier(row);
+  return row;
+}
+
+module.exports = async (req, res) => {
+  if (!process.env.DATABASE_URL) {
+    return res.status(500).send(errorPage(req, "Setup Needed", "DATABASE_URL is not configured.", 500).html);
+  }
+  const token = String(req.method === "POST" ? parseBody(req).token || "" : req.query.token || "");
+  if (!token) {
+    const err = errorPage(req, "Missing Token", "This management link is incomplete.");
+    return res.status(err.status).send(err.html);
+  }
+
+  let client;
+  try {
+    client = await getPool().connect();
+    await ensureManageColumns(client);
+    const sub = await loadSubscription(client, token);
+    if (!sub) {
+      const err = errorPage(req, "Subscription Not Found", "This management link does not match a subscription.", 404);
+      return res.status(err.status).send(err.html);
+    }
+
+    if (req.method === "GET") {
+      return res.status(200).send(page({ req, sub, token }));
+    }
+    if (req.method !== "POST") {
+      return res.status(405).send("Method not allowed");
+    }
+
+    const body = parseBody(req);
+    const email = String(body.email || "").trim().toLowerCase() || null;
+    const phoneInput = String(body.phone || "").trim();
+    const phoneE164 = cleanPhone(phoneInput);
+    const carrier = String(body.carrier || "").trim().toLowerCase();
+    const gateway = smsGateway(phoneE164, carrier);
+    const minMag = Number(body.min_mag || 5.5);
+    const lat = body.latitude === "" || body.latitude === undefined ? null : Number(body.latitude);
+    const lon = body.longitude === "" || body.longitude === undefined ? null : Number(body.longitude);
+    const radiusKm = body.radius_km === "" || body.radius_km === undefined ? null : Number(body.radius_km);
+    const paused = body.paused === "1" || body.paused === true;
+
+    let error = "";
+    if (!email && !phoneE164 && !gateway) error = "Email or phone is required.";
+    else if (email && !isValidEmail(email)) error = "Enter a valid email address.";
+    else if (phoneInput && !phoneE164) error = "Enter a valid US phone number.";
+    else if (carrier && !CARRIER_GATEWAYS[carrier]) error = "Unsupported SMS carrier.";
+    else if (!Number.isFinite(minMag) || minMag < 0 || minMag > 10) error = "Invalid magnitude threshold.";
+    else if ((lat !== null || lon !== null || radiusKm !== null) && (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusKm) || radiusKm <= 0)) {
+      error = "Location alerts require latitude, longitude, and radius km.";
+    }
+    if (error) return res.status(400).send(page({ req, sub, token, error }));
+
+    const { rows } = await client.query(
+      `
+      UPDATE alert_subscriptions
+      SET email = $2,
+          phone_e164 = $3,
+          sms_gateway = $4,
+          min_mag = $5,
+          latitude = $6,
+          longitude = $7,
+          radius_km = $8,
+          email_enabled = $2 IS NOT NULL,
+          sms_enabled = ($3 IS NOT NULL OR $4 IS NOT NULL),
+          paused_at = CASE WHEN $9 THEN COALESCE(paused_at, NOW()) ELSE NULL END,
+          updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+      `,
+      [sub.id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, paused]
+    );
+    const updated = rows[0];
+    updated.carrier = inferCarrier(updated);
+    return res.status(200).send(page({ req, sub: updated, token: updated.manage_token || token, message: "Alert settings saved." }));
+  } catch (err) {
+    console.error("Manage subscription error:", err);
+    const response = errorPage(req, "Management Failed", "We could not load or save this subscription. Try again in a moment.", 500);
+    return res.status(response.status).send(response.html);
+  } finally {
+    if (client) client.release();
+  }
+};

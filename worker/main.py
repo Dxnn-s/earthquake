@@ -620,6 +620,7 @@ def load_matching_subscriptions(conn, payload: Dict[str, Any]) -> List[Dict[str,
             FROM alert_subscriptions
             WHERE confirmed_at IS NOT NULL
               AND unsubscribed_at IS NULL
+              AND paused_at IS NULL
               AND min_mag <= %s
             """,
             (payload.get("best_mag") or 0,),

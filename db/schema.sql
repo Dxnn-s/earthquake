@@ -88,8 +88,10 @@ CREATE TABLE IF NOT EXISTS alert_subscriptions (
     email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     sms_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     confirm_token TEXT NOT NULL UNIQUE,
+    manage_token TEXT UNIQUE,
     unsubscribe_token TEXT NOT NULL UNIQUE,
     confirmed_at TIMESTAMPTZ,
+    paused_at TIMESTAMPTZ,
     unsubscribed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -97,7 +99,7 @@ CREATE TABLE IF NOT EXISTS alert_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
-    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL;
+    WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND paused_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
 
 CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
