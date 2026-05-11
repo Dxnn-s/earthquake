@@ -135,6 +135,22 @@ CREATE TABLE IF NOT EXISTS subscription_rate_limits (
 CREATE INDEX IF NOT EXISTS idx_subscription_rate_limits_lookup
     ON subscription_rate_limits (kind, identifier_hash, created_at);
 
+CREATE TABLE IF NOT EXISTS worker_runs (
+    id BIGSERIAL PRIMARY KEY,
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status TEXT NOT NULL,
+    fetched_count INT NOT NULL DEFAULT 0,
+    raw_inserted_count INT NOT NULL DEFAULT 0,
+    normalized_inserted_count INT NOT NULL DEFAULT 0,
+    skipped_count INT NOT NULL DEFAULT 0,
+    latest_event_time TIMESTAMPTZ,
+    latest_last_updated TIMESTAMPTZ,
+    error_message TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_worker_runs_finished
+    ON worker_runs (finished_at DESC);
+
 -- Row Level Security
 -- Direct postgres connections (worker, API) run as superuser and bypass RLS.
 -- Supabase REST API with anon key is blocked except for SELECT on earthquake_clusters_v1.
@@ -147,6 +163,7 @@ ALTER TABLE alert_subscriptions   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_alerts_sent ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_delivery_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE worker_runs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "anon_select_clusters" ON earthquake_clusters_v1;
 CREATE POLICY "anon_select_clusters"

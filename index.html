@@ -177,6 +177,25 @@
       </div>
     </section>
 
+    <section class="system-status-strip" aria-label="System status">
+      <div class="system-status-item">
+        <span class="summary-label">Worker</span>
+        <strong id="statusWorker">Checking...</strong>
+      </div>
+      <div class="system-status-item">
+        <span class="summary-label">Last Run</span>
+        <strong id="statusLastRun">-</strong>
+      </div>
+      <div class="system-status-item">
+        <span class="summary-label">Latest DB Event</span>
+        <strong id="statusLatestEvent">-</strong>
+      </div>
+      <div class="system-status-item">
+        <span class="summary-label">Alert Health</span>
+        <strong id="statusAlertHealth">-</strong>
+      </div>
+    </section>
+
     <main class="chart-wrap">
       <canvas id="chart" height="120"></canvas>
       <div id="status" class="status"></div>

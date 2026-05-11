@@ -128,6 +128,10 @@
     summaryStrongest: document.getElementById('summaryStrongest'),
     summaryDeepest: document.getElementById('summaryDeepest'),
     summaryLatest: document.getElementById('summaryLatest'),
+    statusWorker: document.getElementById('statusWorker'),
+    statusLastRun: document.getElementById('statusLastRun'),
+    statusLatestEvent: document.getElementById('statusLatestEvent'),
+    statusAlertHealth: document.getElementById('statusAlertHealth'),
     eventDetail: document.getElementById('eventDetail'),
     eventDetailTitle: document.getElementById('eventDetailTitle'),
     eventDetailKicker: document.getElementById('eventDetailKicker'),
@@ -1622,6 +1626,45 @@
     }
   }
 
+  function setStatusTile(el, text, tone) {
+    if (!el) return;
+    el.textContent = text;
+    const item = el.closest('.system-status-item');
+    if (item) {
+      item.classList.remove('healthy', 'warning', 'error');
+      if (tone) item.classList.add(tone);
+    }
+  }
+
+  async function loadSystemStatus() {
+    if (!els.statusWorker) return;
+    try {
+      const res = await fetch('/api/status', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const worker = data.worker;
+      const db = data.database || {};
+      const failedCount = Number(data.delivery?.failed_count || 0);
+      const activeSubs = Number(data.subscriptions?.active_count || 0);
+      if (worker) {
+        const finished = worker.finished_at ? new Date(worker.finished_at) : null;
+        const ageMs = finished ? Date.now() - finished.getTime() : Infinity;
+        const tone = worker.status === 'success' && ageMs < 20 * 60 * 1000 ? 'healthy' : (worker.status === 'failed' ? 'error' : 'warning');
+        setStatusTile(els.statusWorker, worker.status === 'success' ? 'Healthy' : 'Failed', tone);
+        setStatusTile(els.statusLastRun, finished ? relativeAge(finished) : '-', tone);
+      } else {
+        setStatusTile(els.statusWorker, 'No runs', 'warning');
+        setStatusTile(els.statusLastRun, '-', 'warning');
+      }
+      const latest = db.latest_last_updated || db.latest_event_time;
+      setStatusTile(els.statusLatestEvent, latest ? relativeAge(new Date(latest)) : '-', latest ? 'healthy' : 'warning');
+      setStatusTile(els.statusAlertHealth, `${activeSubs} active / ${failedCount} failed`, failedCount ? 'warning' : 'healthy');
+    } catch (err) {
+      setStatusTile(els.statusWorker, 'Status error', 'error');
+      setStatusTile(els.statusLastRun, err.message, 'error');
+    }
+  }
+
   function ensureMap() {
     if (!els.map || typeof L === 'undefined') return null;
     if (state.map) return state.map;
@@ -1876,6 +1919,7 @@
       setStatus('');
       bindControls();
       updateChart();
+      loadSystemStatus();
       const hashEventId = getEventIdFromHash();
       if (hashEventId) openEventDetail(hashEventId, false);
     } catch (err) {

@@ -804,6 +804,56 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
         send_subscription_alert(conn, sub, payload)
 
 
+def ensure_worker_runs_table(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS worker_runs (
+                id BIGSERIAL PRIMARY KEY,
+                started_at TIMESTAMPTZ NOT NULL,
+                finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                status TEXT NOT NULL,
+                fetched_count INT NOT NULL DEFAULT 0,
+                raw_inserted_count INT NOT NULL DEFAULT 0,
+                normalized_inserted_count INT NOT NULL DEFAULT 0,
+                skipped_count INT NOT NULL DEFAULT 0,
+                latest_event_time TIMESTAMPTZ,
+                latest_last_updated TIMESTAMPTZ,
+                error_message TEXT
+            )
+            """
+        )
+    conn.commit()
+
+
+def record_worker_run(conn, stats: Dict[str, Any]) -> None:
+    ensure_worker_runs_table(conn)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO worker_runs (
+                started_at, finished_at, status, fetched_count, raw_inserted_count,
+                normalized_inserted_count, skipped_count, latest_event_time,
+                latest_last_updated, error_message
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                stats.get("started_at"),
+                stats.get("finished_at"),
+                stats.get("status"),
+                stats.get("fetched_count", 0),
+                stats.get("raw_inserted_count", 0),
+                stats.get("normalized_inserted_count", 0),
+                stats.get("skipped_count", 0),
+                stats.get("latest_event_time"),
+                stats.get("latest_last_updated"),
+                stats.get("error_message"),
+            ),
+        )
+    conn.commit()
+
+
 def update_v1_clusters(conn, v0_ids: List[int]) -> None:
     for v0_id in v0_ids:
         ev = load_event(conn, v0_id)
@@ -836,36 +886,73 @@ def update_v1_clusters(conn, v0_ids: List[int]) -> None:
 
 def ingest_once() -> None:
     load_dotenv()
+    started_at = dt.datetime.now(tz=dt.timezone.utc)
     backfill_hours = int(os.getenv("WORKER_LOOKBACK_HOURS", "48"))
     now = dt.datetime.now(tz=dt.timezone.utc)
     start = now - dt.timedelta(hours=backfill_hours)
-    features = fetch(start, now)
-    fetched = len(features)
     raw_inserted = 0
     norm_inserted = 0
     skipped = 0
-    new_v0_ids: List[int] = []
-    with get_conn() as conn:
-        for feat in features:
-            ev = normalize_feature(feat)
-            if ev is None:
-                skipped += 1
-                continue
-            inserted_raw, inserted_norm, v0_id = upsert_feature(conn, ev)
-            if inserted_raw:
-                raw_inserted += 1
-            if inserted_norm:
-                norm_inserted += 1
-                if v0_id is not None:
-                    new_v0_ids.append(v0_id)
-            if not inserted_raw and not inserted_norm:
-                skipped += 1
-        if new_v0_ids:
-            update_v1_clusters(conn, new_v0_ids)
-    print(
-        f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
-        f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} skipped={skipped}"
-    )
+    fetched = 0
+    latest_event_time = None
+    latest_last_updated = None
+    try:
+        features = fetch(start, now)
+        fetched = len(features)
+        new_v0_ids: List[int] = []
+        with get_conn() as conn:
+            for feat in features:
+                ev = normalize_feature(feat)
+                if ev is None:
+                    skipped += 1
+                    continue
+                latest_event_time = max(latest_event_time or ev["time_utc"], ev["time_utc"])
+                if ev.get("updated_src"):
+                    latest_last_updated = max(latest_last_updated or ev["updated_src"], ev["updated_src"])
+                inserted_raw, inserted_norm, v0_id = upsert_feature(conn, ev)
+                if inserted_raw:
+                    raw_inserted += 1
+                if inserted_norm:
+                    norm_inserted += 1
+                    if v0_id is not None:
+                        new_v0_ids.append(v0_id)
+                if not inserted_raw and not inserted_norm:
+                    skipped += 1
+            if new_v0_ids:
+                update_v1_clusters(conn, new_v0_ids)
+            record_worker_run(conn, {
+                "started_at": started_at,
+                "finished_at": dt.datetime.now(tz=dt.timezone.utc),
+                "status": "success",
+                "fetched_count": fetched,
+                "raw_inserted_count": raw_inserted,
+                "normalized_inserted_count": norm_inserted,
+                "skipped_count": skipped,
+                "latest_event_time": latest_event_time,
+                "latest_last_updated": latest_last_updated,
+            })
+        print(
+            f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
+            f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} skipped={skipped}"
+        )
+    except Exception as exc:
+        try:
+            with get_conn() as conn:
+                record_worker_run(conn, {
+                    "started_at": started_at,
+                    "finished_at": dt.datetime.now(tz=dt.timezone.utc),
+                    "status": "failed",
+                    "fetched_count": fetched,
+                    "raw_inserted_count": raw_inserted,
+                    "normalized_inserted_count": norm_inserted,
+                    "skipped_count": skipped,
+                    "latest_event_time": latest_event_time,
+                    "latest_last_updated": latest_last_updated,
+                    "error_message": str(exc)[:1000],
+                })
+        except Exception as log_exc:
+            print(f"[USGS ingest] failed to record worker status: {log_exc}")
+        raise
 
 
 def main() -> None:
