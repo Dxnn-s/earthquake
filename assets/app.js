@@ -171,6 +171,9 @@
     lat: document.getElementById('subLat'),
     lon: document.getElementById('subLon'),
     radius: document.getElementById('subRadius'),
+    radiusSlider: document.getElementById('subRadiusSlider'),
+    radiusDisplay: document.getElementById('subRadiusDisplay'),
+    map: document.getElementById('subscriptionMap'),
     useLocation: document.getElementById('subUseLocation'),
     submit: document.getElementById('subSubmit'),
     status: document.getElementById('subscriptionStatus'),
@@ -664,6 +667,86 @@
   function initSubscriptions() {
     if (!subEls.submit) return;
     let areaMode = 'worldwide';
+    let subMap = null;
+    let subMarker = null;
+    let subCircle = null;
+
+    const updateRadiusDisplay = () => {
+      const radius = Number(subEls.radius?.value || subEls.radiusSlider?.value || 500);
+      if (subEls.radiusDisplay) subEls.radiusDisplay.textContent = `${Number.isFinite(radius) ? Math.round(radius) : 500} km`;
+      if (subEls.radiusSlider && Number.isFinite(radius)) subEls.radiusSlider.value = String(Math.min(5000, Math.max(25, radius)));
+    };
+
+    const clearSubscriptionCircle = () => {
+      if (!subMap) return;
+      if (subMarker) {
+        subMap.removeLayer(subMarker);
+        subMarker = null;
+      }
+      if (subCircle) {
+        subMap.removeLayer(subCircle);
+        subCircle = null;
+      }
+    };
+
+    const updateSubscriptionCircle = () => {
+      if (!subMap || typeof L === 'undefined') return;
+      const lat = Number(subEls.lat?.value);
+      const lon = Number(subEls.lon?.value);
+      const radius = Number(subEls.radius?.value || 500);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        clearSubscriptionCircle();
+        return;
+      }
+      const latLng = [lat, lon];
+      if (!subMarker) {
+        subMarker = L.marker(latLng, { draggable: true }).addTo(subMap);
+        subMarker.on('dragend', () => {
+          const next = subMarker.getLatLng();
+          setSubscriptionLocation(next.lat, next.lng, subEls.radius?.value || 500, false);
+          setSubscriptionStatus('Alert area moved.', 'ok');
+        });
+      }
+      subMarker.setLatLng(latLng);
+      if (!subCircle) {
+        subCircle = L.circle(latLng, {
+          radius: radius * 1000,
+          color: '#4ea1ff',
+          weight: 2,
+          fillColor: '#4ea1ff',
+          fillOpacity: 0.14,
+        }).addTo(subMap);
+      }
+      subCircle.setLatLng(latLng);
+      subCircle.setRadius(radius * 1000);
+    };
+
+    const setSubscriptionLocation = (lat, lon, radius = null, pan = true) => {
+      if (subEls.lat) subEls.lat.value = Number(lat).toFixed(4);
+      if (subEls.lon) subEls.lon.value = Number(lon).toFixed(4);
+      if (subEls.radius && radius != null) subEls.radius.value = String(Math.round(Number(radius)));
+      if (subEls.radius && !subEls.radius.value) subEls.radius.value = '500';
+      setAreaMode('nearby', false);
+      updateRadiusDisplay();
+      updateSubscriptionCircle();
+      if (pan && subMap) subMap.setView([Number(lat), Number(lon)], Math.max(subMap.getZoom(), 4));
+    };
+
+    const ensureSubscriptionMap = () => {
+      if (!subEls.map || typeof L === 'undefined') return null;
+      if (subMap) return subMap;
+      subMap = L.map(subEls.map, { scrollWheelZoom: false }).setView([20, 0], 2);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(subMap);
+      subMap.on('click', (event) => {
+        setSubscriptionLocation(event.latlng.lat, event.latlng.lng, subEls.radius?.value || 500);
+        setSubscriptionStatus('Alert area selected from map.', 'ok');
+      });
+      return subMap;
+    };
+
     const updateSubscriptionPreview = () => {
       if (!subEls.preview) return;
       const mag = Number(subEls.minMag?.value || 5.5).toFixed(1);
@@ -687,6 +770,8 @@
       } else if (areaMode === 'nearby' && subEls.radius && !subEls.radius.value) {
         subEls.radius.value = '500';
       }
+      updateRadiusDisplay();
+      updateSubscriptionCircle();
       updateSubscriptionPreview();
     };
     const updateMagDisplay = (value) => {
@@ -716,7 +801,27 @@
         } else {
           updateSubscriptionPreview();
         }
+        updateRadiusDisplay();
+        updateSubscriptionCircle();
       });
+    });
+    if (subEls.radiusSlider) {
+      subEls.radiusSlider.addEventListener('input', () => {
+        if (subEls.radius) subEls.radius.value = subEls.radiusSlider.value;
+        setAreaMode('nearby', false);
+        updateRadiusDisplay();
+        updateSubscriptionCircle();
+        updateSubscriptionPreview();
+      });
+    }
+    window.addEventListener('subscription-map-visible', () => {
+      const map = ensureSubscriptionMap();
+      if (map) {
+        setTimeout(() => {
+          map.invalidateSize();
+          updateSubscriptionCircle();
+        }, 80);
+      }
     });
     subEls.presets.forEach(btn => {
       btn.addEventListener('click', () => {
@@ -745,7 +850,7 @@
             if (subEls.lat) subEls.lat.value = pos.coords.latitude.toFixed(4);
             if (subEls.lon) subEls.lon.value = pos.coords.longitude.toFixed(4);
             if (subEls.radius && !subEls.radius.value) subEls.radius.value = '500';
-            setAreaMode('nearby', false);
+            setSubscriptionLocation(pos.coords.latitude, pos.coords.longitude, subEls.radius?.value || 500);
             setSubscriptionStatus('Location added. We will only alert inside that radius.', 'ok');
           },
           (err) => setSubscriptionStatus(`Location failed: ${err.message}`, true)
@@ -753,6 +858,7 @@
       });
     }
     setAreaMode('worldwide');
+    ensureSubscriptionMap();
     subEls.submit.addEventListener('click', async () => {
       const body = {
         email: subEls.email?.value?.trim(),
@@ -805,6 +911,9 @@
       panels.forEach(panel => panel.classList.toggle('active', panel.dataset.panel === name));
       if (name === 'map' && state.map) {
         setTimeout(() => state.map.invalidateSize(), 80);
+      }
+      if (name === 'alerts') {
+        window.dispatchEvent(new Event('subscription-map-visible'));
       }
     };
     buttons.forEach(btn => {

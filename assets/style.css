@@ -1276,6 +1276,44 @@ body {
   line-height: 1.4;
 }
 
+.subscription-map-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 280px);
+  gap: 12px;
+  align-items: end;
+  margin-top: 14px;
+}
+
+.subscription-map-tools h5,
+.subscription-map-tools p {
+  margin: 0;
+}
+
+.subscription-map-tools h5 {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.subscription-radius-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.subscription-radius-row input[type=range] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.subscription-map {
+  height: 240px;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--input-bg);
+}
+
 .subscription-threshold input[type=range] {
   width: 100%;
   accent-color: var(--accent);
@@ -1400,7 +1438,8 @@ body {
 
   .subscription-grid.two-col,
   .subscription-grid.three-col,
-  .subscription-threshold {
+  .subscription-threshold,
+  .subscription-map-tools {
     grid-template-columns: 1fr;
   }
 
