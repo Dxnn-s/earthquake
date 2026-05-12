@@ -92,6 +92,8 @@ async function ensureSubscriptionSchema(client) {
       confirmed_at TIMESTAMPTZ,
       paused_at TIMESTAMPTZ,
       unsubscribed_at TIMESTAMPTZ,
+      delivery_mode TEXT NOT NULL DEFAULT 'instant',
+      last_digest_sent_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
@@ -99,6 +101,8 @@ async function ensureSubscriptionSchema(client) {
   `);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ`);
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
@@ -190,10 +194,14 @@ module.exports = async (req, res) => {
   const lat = body.latitude === "" || body.latitude === undefined ? null : Number(body.latitude);
   const lon = body.longitude === "" || body.longitude === undefined ? null : Number(body.longitude);
   const radiusKm = body.radius_km === "" || body.radius_km === undefined ? null : Number(body.radius_km);
+  const deliveryMode = ["instant", "daily", "weekly"].includes(String(body.delivery_mode || "instant"))
+    ? String(body.delivery_mode || "instant")
+    : "instant";
   const emailEnabled = !!email;
   const smsEnabled = !!(phoneE164 || gateway);
 
   if (!email && !phoneE164 && !gateway) return res.status(400).json({ error: "Email or phone is required" });
+  if (deliveryMode !== "instant" && !email) return res.status(400).json({ error: "Digest alerts require an email address" });
   if (email && !isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address" });
   if (phoneInput && !phoneE164) return res.status(400).json({ error: "Enter a valid US phone number" });
   if (carrier && !CARRIER_GATEWAYS[carrier]) return res.status(400).json({ error: "Unsupported SMS carrier" });
@@ -244,11 +252,11 @@ module.exports = async (req, res) => {
       `
       INSERT INTO alert_subscriptions (
         id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-        email_enabled, sms_enabled, confirm_token, manage_token, unsubscribe_token, confirmed_at
+        email_enabled, sms_enabled, delivery_mode, confirm_token, manage_token, unsubscribe_token, confirmed_at
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
       `,
-      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, confirmToken, manageToken, unsubscribeToken, confirmedAt]
+      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, deliveryMode, confirmToken, manageToken, unsubscribeToken, confirmedAt]
     );
   } catch (err) {
     console.error("Subscribe error:", err);
@@ -277,6 +285,7 @@ module.exports = async (req, res) => {
           details: [
             { label: "Threshold", value: `M${minMag.toFixed(1)}+` },
             { label: "Area", value: scopeText },
+            { label: "Timing", value: deliveryMode === "instant" ? "Instant alerts" : `${deliveryMode[0].toUpperCase()}${deliveryMode.slice(1)} email digest` },
             { label: "Delivery", value: [email ? "Email" : "", smsEnabled ? "SMS" : ""].filter(Boolean).join(" + ") || "Alert" },
           ],
           footerLinks: [

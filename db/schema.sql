@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS alert_subscriptions (
     confirmed_at TIMESTAMPTZ,
     paused_at TIMESTAMPTZ,
     unsubscribed_at TIMESTAMPTZ,
+    delivery_mode TEXT NOT NULL DEFAULT 'instant',
+    last_digest_sent_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
@@ -112,6 +114,8 @@ ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS unsubscribe_token TEXT;
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS unsubscribed_at TIMESTAMPTZ;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant';
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ;
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed

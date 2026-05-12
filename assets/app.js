@@ -173,6 +173,7 @@
     email: document.getElementById('subEmail'),
     phone: document.getElementById('subPhone'),
     carrier: document.getElementById('subCarrier'),
+    deliveryMode: document.getElementById('subDeliveryMode'),
     minMag: document.getElementById('subMinMag'),
     minMagRange: document.getElementById('subMinMagRange'),
     minMagDisplay: document.getElementById('subMinMagDisplay'),
@@ -818,13 +819,16 @@
       if (!subEls.preview) return;
       const mag = Number(subEls.minMag?.value || 5.5).toFixed(1);
       const hasArea = subEls.lat?.value && subEls.lon?.value && subEls.radius?.value;
+      const timing = subEls.deliveryMode?.value === 'daily'
+        ? ' in a daily email digest'
+        : (subEls.deliveryMode?.value === 'weekly' ? ' in a weekly email digest' : '');
       if (areaMode === 'nearby' || hasArea) {
         const radius = subEls.radius?.value || '500';
         subEls.preview.textContent = hasArea
-          ? `You will receive alerts for M${mag} and above within ${radius} km of ${subEls.lat.value}, ${subEls.lon.value}.`
-          : `You will receive alerts for M${mag} and above near you once location is added.`;
+          ? `You will receive alerts${timing} for M${mag} and above within ${radius} km of ${subEls.lat.value}, ${subEls.lon.value}.`
+          : `You will receive alerts${timing} for M${mag} and above near you once location is added.`;
       } else {
-        subEls.preview.textContent = `You will receive worldwide alerts for M${mag} and above.`;
+        subEls.preview.textContent = `You will receive worldwide alerts${timing} for M${mag} and above.`;
       }
     };
     const setAreaMode = (mode, clearLocation = true) => {
@@ -872,6 +876,9 @@
         updateSubscriptionCircle();
       });
     });
+    if (subEls.deliveryMode) {
+      subEls.deliveryMode.addEventListener('change', updateSubscriptionPreview);
+    }
     if (subEls.radiusSlider) {
       subEls.radiusSlider.addEventListener('input', () => {
         if (subEls.radius) subEls.radius.value = subEls.radiusSlider.value;
@@ -931,6 +938,7 @@
         email: subEls.email?.value?.trim(),
         phone: subEls.phone?.value?.trim(),
         carrier: subEls.carrier?.value,
+        delivery_mode: subEls.deliveryMode?.value || 'instant',
         min_mag: Number(subEls.minMag?.value || 5.5),
         latitude: areaMode === 'worldwide' ? '' : optionalNumber(subEls.lat),
         longitude: areaMode === 'worldwide' ? '' : optionalNumber(subEls.lon),
@@ -938,6 +946,10 @@
       };
       if (!body.email && !body.phone) {
         setSubscriptionStatus('Enter an email or phone number.', true);
+        return;
+      }
+      if (body.delivery_mode !== 'instant' && !body.email) {
+        setSubscriptionStatus('Daily and weekly digests require an email address.', true);
         return;
       }
       try {

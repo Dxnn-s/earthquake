@@ -59,6 +59,12 @@ function checked(value) {
   return value ? "checked" : "";
 }
 
+function deliveryLabel(value) {
+  if (value === "daily") return "Daily email digest";
+  if (value === "weekly") return "Weekly email digest";
+  return "Instant alerts";
+}
+
 function alertScope(sub) {
   if (sub.latitude == null || sub.longitude == null || sub.radius_km == null) return "Worldwide";
   return `Within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(4)}, ${Number(sub.longitude).toFixed(4)}`;
@@ -244,7 +250,7 @@ function page({ req, sub, token, message = "", error = "" }) {
             <button type="button" data-preset="local">Local noticeable</button>
             <button type="button" data-preset="tsunami">Tsunami-watch style</button>
           </div>
-          <small id="managePreview" class="preview">Current rule: M${escapeHtml(Number(sub.min_mag || 5.5).toFixed(1))}+ ${escapeHtml(alertScope(sub))}</small>
+        <small id="managePreview" class="preview">Current rule: M${escapeHtml(Number(sub.min_mag || 5.5).toFixed(1))}+ ${escapeHtml(alertScope(sub))}</small>
           <form method="post" action="/api/manage">
             <input type="hidden" name="token" value="${formToken}" />
             <fieldset>
@@ -267,6 +273,13 @@ function page({ req, sub, token, message = "", error = "" }) {
                 </label>
                 <label>Minimum magnitude
                   <input type="number" name="min_mag" min="0" max="10" step="0.1" value="${escapeHtml(Number(sub.min_mag || 5.5).toFixed(1))}" />
+                </label>
+                <label>Alert timing
+                  <select name="delivery_mode">
+                    <option value="instant" ${selected("instant", sub.delivery_mode || "instant")}>Instant alerts</option>
+                    <option value="daily" ${selected("daily", sub.delivery_mode)}>Daily email digest</option>
+                    <option value="weekly" ${selected("weekly", sub.delivery_mode)}>Weekly email digest</option>
+                  </select>
                 </label>
               </div>
             </fieldset>
@@ -316,6 +329,7 @@ function page({ req, sub, token, message = "", error = "" }) {
           };
           const fields = {
             mag: form.elements.min_mag,
+            mode: form.elements.delivery_mode,
             lat: form.elements.latitude,
             lon: form.elements.longitude,
             radius: form.elements.radius_km,
@@ -323,10 +337,11 @@ function page({ req, sub, token, message = "", error = "" }) {
           function updatePreview() {
             if (!preview) return;
             const mag = Number(fields.mag.value || 5.5).toFixed(1);
+            const timing = fields.mode.value === 'daily' ? 'daily digest' : (fields.mode.value === 'weekly' ? 'weekly digest' : 'instant');
             const hasLocation = fields.lat.value && fields.lon.value && fields.radius.value;
             preview.textContent = hasLocation
-              ? 'Current rule: M' + mag + '+ within ' + fields.radius.value + ' km of ' + fields.lat.value + ', ' + fields.lon.value
-              : 'Current rule: M' + mag + '+ worldwide';
+              ? 'Current rule: M' + mag + '+ within ' + fields.radius.value + ' km of ' + fields.lat.value + ', ' + fields.lon.value + ' (' + timing + ')'
+              : 'Current rule: M' + mag + '+ worldwide (' + timing + ')';
           }
           document.querySelectorAll('[data-preset]').forEach(button => {
             button.addEventListener('click', () => {
@@ -381,6 +396,8 @@ function errorPage(req, title, message, status = 400) {
 async function ensureManageColumns(client) {
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ`);
   await client.query(`
     CREATE TABLE IF NOT EXISTS alert_delivery_logs (
       id BIGSERIAL PRIMARY KEY,
@@ -478,10 +495,14 @@ module.exports = async (req, res) => {
     const lat = body.latitude === "" || body.latitude === undefined ? null : Number(body.latitude);
     const lon = body.longitude === "" || body.longitude === undefined ? null : Number(body.longitude);
     const radiusKm = body.radius_km === "" || body.radius_km === undefined ? null : Number(body.radius_km);
+    const deliveryMode = ["instant", "daily", "weekly"].includes(String(body.delivery_mode || "instant"))
+      ? String(body.delivery_mode || "instant")
+      : "instant";
     const paused = body.paused === "1" || body.paused === true;
 
     let error = "";
     if (!email && !phoneE164 && !gateway) error = "Email or phone is required.";
+    else if (deliveryMode !== "instant" && !email) error = `${deliveryLabel(deliveryMode)} requires an email address.`;
     else if (email && !isValidEmail(email)) error = "Enter a valid email address.";
     else if (phoneInput && !phoneE164) error = "Enter a valid US phone number.";
     else if (carrier && !CARRIER_GATEWAYS[carrier]) error = "Unsupported SMS carrier.";
@@ -503,12 +524,13 @@ module.exports = async (req, res) => {
           radius_km = $8,
           email_enabled = $2 IS NOT NULL,
           sms_enabled = ($3 IS NOT NULL OR $4 IS NOT NULL),
-          paused_at = CASE WHEN $9 THEN COALESCE(paused_at, NOW()) ELSE NULL END,
+          delivery_mode = $9,
+          paused_at = CASE WHEN $10 THEN COALESCE(paused_at, NOW()) ELSE NULL END,
           updated_at = NOW()
       WHERE id = $1
       RETURNING *
       `,
-      [sub.id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, paused]
+      [sub.id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, deliveryMode, paused]
     );
     const updated = rows[0];
     updated.carrier = inferCarrier(updated);

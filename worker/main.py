@@ -616,11 +616,12 @@ def load_matching_subscriptions(conn, payload: Dict[str, Any]) -> List[Dict[str,
         cur.execute(
             """
             SELECT id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-                   email_enabled, sms_enabled, unsubscribe_token
+                   email_enabled, sms_enabled, unsubscribe_token, delivery_mode
             FROM alert_subscriptions
             WHERE confirmed_at IS NOT NULL
               AND unsubscribed_at IS NULL
               AND paused_at IS NULL
+              AND COALESCE(delivery_mode, 'instant') = 'instant'
               AND min_mag <= %s
             """,
             (payload.get("best_mag") or 0,),
@@ -738,6 +739,129 @@ def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) 
         record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
     else:
         print(f"[alerts] subscription delivery failed; not recording sent subscription_id={sub['id']} v1_id={payload['v1_id']}")
+
+
+def digest_window(mode: str) -> dt.timedelta:
+    return dt.timedelta(days=7 if mode == "weekly" else 1)
+
+
+def load_due_digest_subscriptions(conn) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, email, min_mag, latitude, longitude, radius_km, manage_token, unsubscribe_token,
+                   delivery_mode, last_digest_sent_at
+            FROM alert_subscriptions
+            WHERE confirmed_at IS NOT NULL
+              AND unsubscribed_at IS NULL
+              AND paused_at IS NULL
+              AND email_enabled IS TRUE
+              AND email IS NOT NULL
+              AND COALESCE(delivery_mode, 'instant') IN ('daily', 'weekly')
+              AND (
+                last_digest_sent_at IS NULL
+                OR (delivery_mode = 'daily' AND last_digest_sent_at <= NOW() - INTERVAL '24 hours')
+                OR (delivery_mode = 'weekly' AND last_digest_sent_at <= NOW() - INTERVAL '7 days')
+              )
+            ORDER BY last_digest_sent_at NULLS FIRST, created_at
+            LIMIT 50
+            """
+        )
+        return cur.fetchall() or []
+
+
+def load_digest_events(conn, sub: Dict[str, Any], since: dt.datetime) -> List[Dict[str, Any]]:
+    params: List[Any] = [since, sub.get("min_mag") or 0]
+    location_filter = ""
+    if sub.get("latitude") is not None and sub.get("longitude") is not None and sub.get("radius_km") is not None:
+        location_filter = """
+          AND ST_DWithin(
+            geom,
+            ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography,
+            %s * 1000
+          )
+        """
+        params.extend([sub["longitude"], sub["latitude"], sub["radius_km"]])
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT v1_id, time_utc, best_mag, best_depth_km, place, canonical_src_event_id
+            FROM earthquake_clusters_v1
+            WHERE time_utc >= %s
+              AND best_mag >= %s
+              {location_filter}
+            ORDER BY time_utc DESC
+            LIMIT 50
+            """,
+            params,
+        )
+        return cur.fetchall() or []
+
+
+def digest_body(sub: Dict[str, Any], events: List[Dict[str, Any]], since: dt.datetime) -> str:
+    mode = sub.get("delivery_mode") or "daily"
+    lines = [
+        f"Your {mode} earthquake alert digest",
+        f"Since: {since.isoformat()}",
+        f"Threshold: M{float(sub.get('min_mag') or 0):.1f}+",
+        "",
+    ]
+    for event in events[:12]:
+        mag = event.get("best_mag")
+        depth = event.get("best_depth_km")
+        lines.append(
+            f"- M{float(mag):.1f} {event.get('place') or 'Unknown location'} "
+            f"at {event.get('time_utc')} "
+            f"({float(depth):.1f} km deep)" if depth is not None else
+            f"- M{float(mag):.1f} {event.get('place') or 'Unknown location'} at {event.get('time_utc')}"
+        )
+    if len(events) > 12:
+        lines.append(f"- Plus {len(events) - 12} more event(s).")
+    if PUBLIC_BASE_URL:
+        lines.extend(["", f"Manage alerts: {PUBLIC_BASE_URL}/api/manage?token={sub.get('manage_token') or sub['unsubscribe_token']}"])
+    return "\n".join(lines)
+
+
+def mark_digest_checked(conn, sub: Dict[str, Any], status: str, error: Optional[str] = None) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE alert_subscriptions SET last_digest_sent_at = NOW(), updated_at = NOW() WHERE id = %s",
+            (sub["id"],),
+        )
+    record_delivery_log(
+        conn,
+        sub,
+        {"v1_id": None, "best_mag": None, "place": f"{sub.get('delivery_mode') or 'daily'} digest"},
+        "email_digest",
+        status,
+        sub.get("email"),
+        error,
+    )
+
+
+def send_due_digests(conn) -> int:
+    sent_count = 0
+    now = dt.datetime.now(tz=dt.timezone.utc)
+    for sub in load_due_digest_subscriptions(conn):
+        mode = sub.get("delivery_mode") or "daily"
+        since = sub.get("last_digest_sent_at") or (now - digest_window(mode))
+        events = load_digest_events(conn, sub, since)
+        if not events:
+            mark_digest_checked(conn, sub, "skipped")
+            continue
+        try:
+            sent = send_smtp_message(
+                [sub["email"]],
+                f"[Earthquake Digest] {len(events)} event(s) M{float(sub.get('min_mag') or 0):.1f}+",
+                digest_body(sub, events, since),
+                "subscription digest email",
+            )
+            mark_digest_checked(conn, sub, "sent" if sent else "failed", None if sent else "SMTP send returned false")
+            if sent:
+                sent_count += 1
+        except Exception as exc:
+            mark_digest_checked(conn, sub, "failed", str(exc))
+    return sent_count
 
 
 def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: str = "Twilio SMS") -> bool:
@@ -923,6 +1047,7 @@ def ingest_once() -> None:
                     skipped += 1
             if new_v0_ids:
                 update_v1_clusters(conn, new_v0_ids)
+            digests_sent = send_due_digests(conn)
             record_worker_run(conn, {
                 "started_at": started_at,
                 "finished_at": dt.datetime.now(tz=dt.timezone.utc),
@@ -937,7 +1062,8 @@ def ingest_once() -> None:
         print(
             f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
             f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} "
-            f"skipped={skipped} latest_event={latest_event_time} latest_last_updated={latest_last_updated}"
+            f"skipped={skipped} digests_sent={digests_sent} "
+            f"latest_event={latest_event_time} latest_last_updated={latest_last_updated}"
         )
     except Exception as exc:
         try:
