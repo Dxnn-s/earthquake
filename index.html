@@ -302,6 +302,35 @@
           <ul id="analysisExplanation" class="analysis-explanation"></ul>
         </div>
       </div>
+      <div class="analysis-panel analysis-backtest">
+        <div class="analysis-backtest-head">
+          <div>
+            <h4>Backtest</h4>
+            <p class="muted">Replay the current model over past windows and compare forecasts to actual outcomes.</p>
+          </div>
+          <button id="analysisBacktestRun" class="btn-ghost" type="button">Run Backtest</button>
+        </div>
+        <div id="analysisBacktestStatus" class="analysis-status muted">Not run yet.</div>
+        <div class="analysis-backtest-grid">
+          <div>
+            <span class="summary-label">Windows</span>
+            <strong id="backtestWindows">-</strong>
+          </div>
+          <div>
+            <span class="summary-label">Count MAE</span>
+            <strong id="backtestMae">-</strong>
+          </div>
+          <div>
+            <span class="summary-label">M5+ Brier</span>
+            <strong id="backtestM5Brier">-</strong>
+          </div>
+          <div>
+            <span class="summary-label">M6+ Brier</span>
+            <strong id="backtestM6Brier">-</strong>
+          </div>
+        </div>
+        <div id="backtestWindowsList" class="backtest-window-list"></div>
+      </div>
     </section>
     </section>
     

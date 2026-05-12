@@ -202,6 +202,13 @@
     anomaly: document.getElementById('analysisAnomaly'),
     bands: document.getElementById('analysisBands'),
     explanation: document.getElementById('analysisExplanation'),
+    backtestRun: document.getElementById('analysisBacktestRun'),
+    backtestStatus: document.getElementById('analysisBacktestStatus'),
+    backtestWindows: document.getElementById('backtestWindows'),
+    backtestMae: document.getElementById('backtestMae'),
+    backtestM5Brier: document.getElementById('backtestM5Brier'),
+    backtestM6Brier: document.getElementById('backtestM6Brier'),
+    backtestList: document.getElementById('backtestWindowsList'),
   };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
@@ -983,6 +990,12 @@
     analysisEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
   }
 
+  function setBacktestStatus(message, isError = false) {
+    if (!analysisEls.backtestStatus) return;
+    analysisEls.backtestStatus.textContent = message || '';
+    analysisEls.backtestStatus.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+
   function renderPrediction(data) {
     const p = data.predictions || {};
     if (analysisEls.expected) analysisEls.expected.textContent = Number.isFinite(Number(p.expected_events)) ? String(p.expected_events) : '-';
@@ -1084,10 +1097,53 @@
     }
   }
 
+  function renderBacktest(data) {
+    const summary = data.summary || {};
+    const brier = summary.brier_scores || {};
+    if (analysisEls.backtestWindows) analysisEls.backtestWindows.textContent = summary.windows ?? '-';
+    if (analysisEls.backtestMae) analysisEls.backtestMae.textContent = Number.isFinite(Number(summary.mean_absolute_count_error)) ? String(summary.mean_absolute_count_error) : '-';
+    if (analysisEls.backtestM5Brier) analysisEls.backtestM5Brier.textContent = Number.isFinite(Number(brier.m5_plus)) ? String(brier.m5_plus) : '-';
+    if (analysisEls.backtestM6Brier) analysisEls.backtestM6Brier.textContent = Number.isFinite(Number(brier.m6_plus)) ? String(brier.m6_plus) : '-';
+    if (analysisEls.backtestList) {
+      analysisEls.backtestList.innerHTML = (data.windows || []).map(row => `
+        <div class="backtest-window">
+          <span>${escapeHtml(fmtTime(new Date(row.anchor)))}</span>
+          <strong>${escapeHtml(row.actual_count)} actual / ${escapeHtml(row.expected_count)} expected</strong>
+          <small>M5+ ${escapeHtml(pct(row.thresholds?.m5_plus?.probability))} ${row.thresholds?.m5_plus?.occurred ? 'hit' : 'miss'}</small>
+        </div>
+      `).join('');
+    }
+    setBacktestStatus(`${data.model_id} tested over ${summary.windows || 0} historical windows.`);
+  }
+
+  async function runAnalysisBacktest() {
+    if (!analysisEls.backtestRun) return;
+    const params = new URLSearchParams({
+      region: analysisEls.region?.value || 'All',
+      horizon_hours: analysisEls.horizon?.value || '24',
+      minmag: analysisEls.minMag?.value || '2.5',
+      lookback_days: analysisEls.lookback?.value || '30',
+      periods: '14',
+    });
+    try {
+      analysisEls.backtestRun.disabled = true;
+      setBacktestStatus('Running backtest...');
+      const res = await fetch(`/api/backtest?${params}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      renderBacktest(data);
+    } catch (err) {
+      setBacktestStatus(`Backtest failed: ${err.message}`, true);
+    } finally {
+      analysisEls.backtestRun.disabled = false;
+    }
+  }
+
   function initAnalysis() {
     if (!analysisEls.run) return;
     syncAnalysisRegions();
     analysisEls.run.addEventListener('click', runAnalysisForecast);
+    if (analysisEls.backtestRun) analysisEls.backtestRun.addEventListener('click', runAnalysisBacktest);
     [analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
       if (!input) return;
       input.addEventListener('change', runAnalysisForecast);

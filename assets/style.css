@@ -489,6 +489,55 @@ body {
   line-height: 1.45;
 }
 
+.analysis-backtest {
+  margin-top: 12px;
+}
+
+.analysis-backtest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.analysis-backtest-head h4,
+.analysis-backtest-head p {
+  margin: 0;
+}
+
+.analysis-backtest-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.analysis-backtest-grid strong {
+  display: block;
+  color: var(--text);
+  font-size: 18px;
+}
+
+.backtest-window-list {
+  display: grid;
+  gap: 8px;
+}
+
+.backtest-window {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.8fr) minmax(160px, 1fr) minmax(100px, 0.6fr);
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.backtest-window strong {
+  color: var(--text);
+}
+
 .quick-queries {
   margin: 16px auto;
   max-width: 1100px;
@@ -1588,13 +1637,16 @@ body {
   .analysis-controls,
   .analysis-grid,
   .analysis-detail-grid,
+  .analysis-backtest-grid,
+  .backtest-window,
   .map-controls,
   .map-window-control,
   .map-timeline {
     grid-template-columns: 1fr;
   }
 
-  .analysis-header {
+  .analysis-header,
+  .analysis-backtest-head {
     flex-direction: column;
   }
 
