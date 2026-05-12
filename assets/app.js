@@ -191,6 +191,7 @@
 
   const analysisEls = {
     run: document.getElementById('analysisRun'),
+    saveRun: document.getElementById('analysisSaveRun'),
     model: document.getElementById('analysisModel'),
     region: document.getElementById('analysisRegion'),
     horizon: document.getElementById('analysisHorizon'),
@@ -210,6 +211,9 @@
     backtestM5Brier: document.getElementById('backtestM5Brier'),
     backtestM6Brier: document.getElementById('backtestM6Brier'),
     backtestList: document.getElementById('backtestWindowsList'),
+    historyRefresh: document.getElementById('analysisHistoryRefresh'),
+    historyStatus: document.getElementById('analysisHistoryStatus'),
+    historyList: document.getElementById('analysisHistoryList'),
   };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
@@ -251,6 +255,7 @@
     baseSaved: false,
     activeQueryLabel: null,
     hideDuplicates: false,
+    lastPrediction: null,
   };
   
   const quickState = {
@@ -997,7 +1002,14 @@
     analysisEls.backtestStatus.style.color = isError ? '#f87171' : 'var(--muted)';
   }
 
+  function setHistoryStatus(message, isError = false) {
+    if (!analysisEls.historyStatus) return;
+    analysisEls.historyStatus.textContent = message || '';
+    analysisEls.historyStatus.style.color = isError ? '#f87171' : 'var(--muted)';
+  }
+
   function renderPrediction(data) {
+    state.lastPrediction = data;
     const p = data.predictions || {};
     if (analysisEls.expected) analysisEls.expected.textContent = Number.isFinite(Number(p.expected_events)) ? String(p.expected_events) : '-';
     if (analysisEls.risk) analysisEls.risk.textContent = Number.isFinite(Number(p.risk_score)) ? `${p.risk_score}/100` : '-';
@@ -1021,6 +1033,54 @@
         .join('');
     }
     setAnalysisStatus(`${data.model_id} generated ${relativeAge(new Date(data.generated_at))}. ${data.caveat || ''}`);
+  }
+
+  async function saveAnalysisRun() {
+    if (!state.lastPrediction) {
+      setHistoryStatus('Run a forecast before saving.', true);
+      return;
+    }
+    try {
+      if (analysisEls.saveRun) analysisEls.saveRun.disabled = true;
+      setHistoryStatus('Saving prediction run...');
+      const res = await fetch('/api/prediction-runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prediction: state.lastPrediction }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      setHistoryStatus(`Saved run #${data.run?.id || ''}.`);
+      loadPredictionHistory();
+    } catch (err) {
+      setHistoryStatus(`Save failed: ${err.message}`, true);
+    } finally {
+      if (analysisEls.saveRun) analysisEls.saveRun.disabled = false;
+    }
+  }
+
+  async function loadPredictionHistory() {
+    if (!analysisEls.historyList) return;
+    try {
+      setHistoryStatus('Loading prediction history...');
+      const res = await fetch('/api/prediction-runs?limit=12', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+      const rows = data.data || [];
+      analysisEls.historyList.innerHTML = rows.map(row => {
+        const p = row.prediction?.predictions || {};
+        return `
+          <div class="backtest-window">
+            <span>${escapeHtml(fmtTime(new Date(row.generated_at)))}</span>
+            <strong>${escapeHtml(row.model_id)} / ${escapeHtml(row.region || 'All')}</strong>
+            <small>${escapeHtml(row.horizon_hours)}h: ${escapeHtml(p.expected_events ?? '-')} expected, risk ${escapeHtml(p.risk_score ?? '-')}</small>
+          </div>
+        `;
+      }).join('');
+      setHistoryStatus(rows.length ? `${rows.length} saved runs loaded.` : (data.setup_required ? 'Prediction history table is not installed yet.' : 'No saved runs yet.'));
+    } catch (err) {
+      setHistoryStatus(`History failed: ${err.message}`, true);
+    }
   }
 
   function buildLocalPrediction() {
@@ -1162,6 +1222,8 @@
       })
       .catch(() => {});
     analysisEls.run.addEventListener('click', runAnalysisForecast);
+    if (analysisEls.saveRun) analysisEls.saveRun.addEventListener('click', saveAnalysisRun);
+    if (analysisEls.historyRefresh) analysisEls.historyRefresh.addEventListener('click', loadPredictionHistory);
     if (analysisEls.backtestRun) analysisEls.backtestRun.addEventListener('click', runAnalysisBacktest);
     [analysisEls.model, analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
       if (!input) return;

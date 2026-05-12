@@ -248,6 +248,7 @@
           <p class="muted">Baseline rate model for exploratory activity analysis. Future Professor Gu equations can plug into the same output format.</p>
         </div>
         <button id="analysisRun" class="test-btn primary" type="button">Run Forecast</button>
+        <button id="analysisSaveRun" class="btn-ghost" type="button">Save Run</button>
       </div>
       <div class="analysis-controls">
         <label>
@@ -336,6 +337,17 @@
           </div>
         </div>
         <div id="backtestWindowsList" class="backtest-window-list"></div>
+      </div>
+      <div class="analysis-panel analysis-history">
+        <div class="analysis-backtest-head">
+          <div>
+            <h4>Prediction History</h4>
+            <p class="muted">Saved forecast runs for comparing model versions and settings.</p>
+          </div>
+          <button id="analysisHistoryRefresh" class="btn-ghost" type="button">Refresh</button>
+        </div>
+        <div id="analysisHistoryStatus" class="analysis-status muted">No history loaded.</div>
+        <div id="analysisHistoryList" class="backtest-window-list"></div>
       </div>
     </section>
     </section>
