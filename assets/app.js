@@ -217,6 +217,18 @@
     historyStatus: document.getElementById('analysisHistoryStatus'),
     historyList: document.getElementById('analysisHistoryList'),
   };
+
+  const devStatusEls = {
+    refresh: document.getElementById('refreshDeveloperStatus'),
+    workerStatus: document.getElementById('devWorkerStatus'),
+    workerDetail: document.getElementById('devWorkerDetail'),
+    databaseStatus: document.getElementById('devDatabaseStatus'),
+    databaseDetail: document.getElementById('devDatabaseDetail'),
+    alertsStatus: document.getElementById('devAlertsStatus'),
+    alertsDetail: document.getElementById('devAlertsDetail'),
+    schemaStatus: document.getElementById('devSchemaStatus'),
+    schemaDetail: document.getElementById('devSchemaDetail'),
+  };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
   // Scope the custom builder controls to their container to avoid clashing with dev-tools inputs
@@ -1314,6 +1326,90 @@
 
     refresh.addEventListener('click', loadLogs);
   }
+
+  function setDevText(el, value) {
+    if (el) el.textContent = value == null || value === '' ? '-' : String(value);
+  }
+
+  function setDevCardTone(el, tone) {
+    const card = el ? el.closest('.developer-status-card') : null;
+    if (!card) return;
+    card.classList.remove('healthy', 'warning', 'error');
+    if (tone) card.classList.add(tone);
+  }
+
+  function formatDateTime(value) {
+    if (!value) return '-';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+  }
+
+  function renderDeveloperStatus(data) {
+    if (!devStatusEls.workerStatus) return;
+    const worker = data?.worker;
+    const schema = data?.schema || {};
+    const database = data?.database || {};
+    const failedCount = Number(data?.delivery?.failed_count || 0);
+    const activeSubs = Number(data?.subscriptions?.active_count || 0);
+
+    if (worker) {
+      const finished = worker.finished_at ? new Date(worker.finished_at) : null;
+      const ageMs = finished ? Date.now() - finished.getTime() : Infinity;
+      const tone = worker.status === 'success' && ageMs < 20 * 60 * 1000 ? 'healthy' : (worker.status === 'failed' ? 'error' : 'warning');
+      setDevText(devStatusEls.workerStatus, worker.status === 'success' ? 'Healthy' : worker.status);
+      setDevText(devStatusEls.workerDetail, `Last run ${finished ? relativeAge(finished) : '-'}; fetched ${worker.fetched_count ?? 0}, inserted ${worker.normalized_inserted_count ?? 0}`);
+      setDevCardTone(devStatusEls.workerStatus, tone);
+    } else if (schema.worker_runs === false) {
+      setDevText(devStatusEls.workerStatus, 'Setup needed');
+      setDevText(devStatusEls.workerDetail, 'worker_runs table is missing.');
+      setDevCardTone(devStatusEls.workerStatus, 'warning');
+    } else {
+      setDevText(devStatusEls.workerStatus, 'No runs');
+      setDevText(devStatusEls.workerDetail, 'Worker table exists, but no run is recorded.');
+      setDevCardTone(devStatusEls.workerStatus, 'warning');
+    }
+
+    const latest = database.latest_last_updated || database.latest_event_time;
+    setDevText(devStatusEls.databaseStatus, latest ? 'Freshness known' : 'No events');
+    setDevText(devStatusEls.databaseDetail, `Latest update: ${formatDateTime(latest)}`);
+    setDevCardTone(devStatusEls.databaseStatus, latest ? 'healthy' : 'warning');
+
+    setDevText(devStatusEls.alertsStatus, `${activeSubs} active`);
+    setDevText(devStatusEls.alertsDetail, `${failedCount} failed delivery attempt(s) in the last 24h`);
+    setDevCardTone(devStatusEls.alertsStatus, failedCount ? 'warning' : 'healthy');
+
+    const schemaChecks = [
+      ['earthquakes', schema.earthquakes],
+      ['worker_runs', schema.worker_runs],
+      ['alert_delivery_logs', schema.alert_delivery_logs],
+      ['paused_at', schema.alert_subscriptions_paused_at],
+    ];
+    const missing = schemaChecks.filter(([, ok]) => !ok).map(([name]) => name);
+    setDevText(devStatusEls.schemaStatus, missing.length ? `${missing.length} missing` : 'Ready');
+    setDevText(devStatusEls.schemaDetail, missing.length ? `Missing: ${missing.join(', ')}` : 'Required tables and columns are present.');
+    setDevCardTone(devStatusEls.schemaStatus, missing.length ? 'warning' : 'healthy');
+  }
+
+  async function refreshDeveloperStatus() {
+    if (!devStatusEls.workerStatus) return null;
+    try {
+      setDevText(devStatusEls.workerStatus, 'Checking...');
+      const data = await loadSystemStatus();
+      if (!data) return null;
+      renderDeveloperStatus(data);
+      return data;
+    } catch (err) {
+      setDevText(devStatusEls.workerStatus, 'Status error');
+      setDevText(devStatusEls.workerDetail, err.message);
+      setDevCardTone(devStatusEls.workerStatus, 'error');
+      return null;
+    }
+  }
+
+  function initDeveloperStatus() {
+    if (!devStatusEls.refresh) return;
+    devStatusEls.refresh.addEventListener('click', refreshDeveloperStatus);
+  }
   
   function normalizeApiRows(data) {
     let features = [];
@@ -2172,9 +2268,17 @@
       const latest = db.latest_last_updated || db.latest_event_time;
       setStatusTile(els.statusLatestEvent, latest ? relativeAge(new Date(latest)) : '-', latest ? 'healthy' : 'warning');
       setStatusTile(els.statusAlertHealth, `${activeSubs} active / ${failedCount} failed`, failedCount ? 'warning' : 'healthy');
+      renderDeveloperStatus(data);
+      return data;
     } catch (err) {
       setStatusTile(els.statusWorker, 'Status error', 'error');
       setStatusTile(els.statusLastRun, err.message, 'error');
+      if (devStatusEls.workerStatus) {
+        setDevText(devStatusEls.workerStatus, 'Status error');
+        setDevText(devStatusEls.workerDetail, err.message);
+        setDevCardTone(devStatusEls.workerStatus, 'error');
+      }
+      return null;
     }
   }
 
@@ -2469,6 +2573,7 @@
     initAnalysis();
     initDashboardTabs();
     initDeliveryLogs();
+    initDeveloperStatus();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');

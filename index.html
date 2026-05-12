@@ -652,8 +652,32 @@
         <p class="muted">Use this view for delivery debugging and live endpoint checks.</p>
         <div class="developer-actions">
           <a class="api-link" href="/api/health" target="_blank" rel="noopener">Open API Health</a>
+          <a class="api-link" href="/api/status" target="_blank" rel="noopener">Open Worker Status</a>
           <a class="api-link" href="/api/alerts" target="_blank" rel="noopener">Open Alert Feed</a>
+          <button id="refreshDeveloperStatus" class="btn-ghost" type="button">Refresh Status</button>
           <button id="refreshDeliveryLogs" class="btn-ghost" type="button">Refresh Delivery Logs</button>
+        </div>
+        <div class="developer-status-grid" aria-label="Developer status summary">
+          <div class="developer-status-card">
+            <span>Worker</span>
+            <strong id="devWorkerStatus">-</strong>
+            <small id="devWorkerDetail">Waiting for status.</small>
+          </div>
+          <div class="developer-status-card">
+            <span>Database</span>
+            <strong id="devDatabaseStatus">-</strong>
+            <small id="devDatabaseDetail">Waiting for status.</small>
+          </div>
+          <div class="developer-status-card">
+            <span>Alerts</span>
+            <strong id="devAlertsStatus">-</strong>
+            <small id="devAlertsDetail">Waiting for status.</small>
+          </div>
+          <div class="developer-status-card">
+            <span>Schema</span>
+            <strong id="devSchemaStatus">-</strong>
+            <small id="devSchemaDetail">Waiting for status.</small>
+          </div>
         </div>
         <div class="delivery-log-wrap">
           <div class="table-header">

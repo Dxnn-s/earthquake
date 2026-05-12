@@ -1215,6 +1215,49 @@ body {
   color: #4ade80;
 }
 
+.developer-status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.developer-status-card {
+  min-height: 104px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.developer-status-card span,
+.developer-status-card small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.developer-status-card strong {
+  display: block;
+  margin: 6px 0;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.developer-status-card.healthy strong {
+  color: #4ade80;
+}
+
+.developer-status-card.warning strong {
+  color: #facc15;
+}
+
+.developer-status-card.error strong {
+  color: #f87171;
+}
+
 /* Alert System Styles */
 .alert-control {
   display: flex;
@@ -1703,6 +1746,7 @@ body {
   .calibration-grid,
   .backtest-window,
   .regional-risk-grid,
+  .developer-status-grid,
   .map-controls,
   .map-window-control,
   .map-timeline {
