@@ -216,6 +216,11 @@ function page({ req, sub, token, message = "", error = "" }) {
         .three { grid-template-columns:repeat(3,minmax(0,1fr)); }
         .check { display:flex; align-items:center; gap:8px; font-weight:800; color:#1a2744; }
         .check input { min-height:auto; }
+        .preset-row { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 6px; }
+        .preset-row button { background:#e8f0ff; color:#1d4ed8; border:1px solid #bfdbfe; }
+        .helper-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+        .helper-row button { background:#334155; }
+        .preview { display:block; color:#64748b; font-size:13px; margin-top:6px; }
         .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
         button, a.button { border:0; border-radius:8px; background:#2563eb; color:#fff; padding:11px 16px; font-weight:800; text-decoration:none; cursor:pointer; }
         a.secondary { color:#2563eb; font-weight:800; }
@@ -233,6 +238,13 @@ function page({ req, sub, token, message = "", error = "" }) {
           <p>${active ? "This alert is active." : "This alert is paused or unsubscribed."} Update the rule below, then save your changes. Test alerts use the saved settings shown here.</p>
           ${message ? `<div class="notice ok">${escapeHtml(message)}</div>` : ""}
           ${error ? `<div class="notice err">${escapeHtml(error)}</div>` : ""}
+          <div class="preset-row" aria-label="Alert presets">
+            <button type="button" data-preset="major">Major worldwide</button>
+            <button type="button" data-preset="strong">Strong nearby</button>
+            <button type="button" data-preset="local">Local noticeable</button>
+            <button type="button" data-preset="tsunami">Tsunami-watch style</button>
+          </div>
+          <small id="managePreview" class="preview">Current rule: M${escapeHtml(Number(sub.min_mag || 5.5).toFixed(1))}+ ${escapeHtml(alertScope(sub))}</small>
           <form method="post" action="/api/manage">
             <input type="hidden" name="token" value="${formToken}" />
             <fieldset>
@@ -272,6 +284,10 @@ function page({ req, sub, token, message = "", error = "" }) {
                   <input type="number" name="radius_km" min="1" step="1" value="${escapeHtml(sub.radius_km ?? "")}" />
                 </label>
               </div>
+              <div class="helper-row">
+                <button id="manageUseLocation" type="button">Use My Location</button>
+                <span id="manageLocationStatus" class="preview"></span>
+              </div>
             </fieldset>
             <label class="check">
               <input type="checkbox" name="paused" value="1" ${checked(sub.paused_at)} />
@@ -286,6 +302,71 @@ function page({ req, sub, token, message = "", error = "" }) {
           </form>
         </section>
       </main>
+      <script>
+        (function () {
+          const form = document.querySelector('form');
+          if (!form) return;
+          const preview = document.getElementById('managePreview');
+          const locationStatus = document.getElementById('manageLocationStatus');
+          const presets = {
+            major: { mag: '7.0', radius: '' },
+            strong: { mag: '5.0', radius: '500' },
+            local: { mag: '3.0', radius: '100' },
+            tsunami: { mag: '6.5', radius: '' },
+          };
+          const fields = {
+            mag: form.elements.min_mag,
+            lat: form.elements.latitude,
+            lon: form.elements.longitude,
+            radius: form.elements.radius_km,
+          };
+          function updatePreview() {
+            if (!preview) return;
+            const mag = Number(fields.mag.value || 5.5).toFixed(1);
+            const hasLocation = fields.lat.value && fields.lon.value && fields.radius.value;
+            preview.textContent = hasLocation
+              ? 'Current rule: M' + mag + '+ within ' + fields.radius.value + ' km of ' + fields.lat.value + ', ' + fields.lon.value
+              : 'Current rule: M' + mag + '+ worldwide';
+          }
+          document.querySelectorAll('[data-preset]').forEach(button => {
+            button.addEventListener('click', () => {
+              const preset = presets[button.dataset.preset];
+              if (!preset) return;
+              fields.mag.value = preset.mag;
+              fields.radius.value = preset.radius;
+              if (!preset.radius) {
+                fields.lat.value = '';
+                fields.lon.value = '';
+              }
+              updatePreview();
+            });
+          });
+          document.getElementById('manageUseLocation')?.addEventListener('click', () => {
+            if (!navigator.geolocation) {
+              if (locationStatus) locationStatus.textContent = 'Location is not available in this browser.';
+              return;
+            }
+            if (locationStatus) locationStatus.textContent = 'Requesting location...';
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                fields.lat.value = pos.coords.latitude.toFixed(4);
+                fields.lon.value = pos.coords.longitude.toFixed(4);
+                if (!fields.radius.value) fields.radius.value = '100';
+                if (locationStatus) locationStatus.textContent = 'Location filled.';
+                updatePreview();
+              },
+              () => {
+                if (locationStatus) locationStatus.textContent = 'Location permission was not granted.';
+              },
+              { enableHighAccuracy: false, timeout: 10000 }
+            );
+          });
+          ['input', 'change'].forEach(eventName => {
+            form.addEventListener(eventName, updatePreview);
+          });
+          updatePreview();
+        })();
+      </script>
     </body>
   </html>`;
 }
