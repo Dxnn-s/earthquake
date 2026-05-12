@@ -89,6 +89,48 @@ body {
   color: var(--text);
   background: var(--bg-gradient);
   transition: background 0.25s, color 0.25s;
+  position: relative;
+  overflow-x: hidden;
+}
+
+.seismic-shader {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -2;
+  pointer-events: none;
+  opacity: 0.72;
+  background: var(--bg);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(45, 212, 191, 0.13), transparent 28%),
+    radial-gradient(circle at 82% 18%, rgba(245, 158, 11, 0.1), transparent 30%),
+    linear-gradient(180deg, rgba(9, 13, 18, 0.2), rgba(9, 13, 18, 0.86));
+}
+
+[data-theme="light"] .seismic-shader {
+  opacity: 0.34;
+}
+
+[data-theme="light"] body::before {
+  background:
+    radial-gradient(circle at 20% 10%, rgba(13, 148, 136, 0.12), transparent 28%),
+    radial-gradient(circle at 82% 18%, rgba(180, 83, 9, 0.08), transparent 30%),
+    linear-gradient(180deg, rgba(248, 250, 252, 0.68), rgba(248, 250, 252, 0.92));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seismic-shader {
+    display: none;
+  }
 }
 
 .app-header {
