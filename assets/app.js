@@ -191,6 +191,7 @@
 
   const analysisEls = {
     run: document.getElementById('analysisRun'),
+    model: document.getElementById('analysisModel'),
     region: document.getElementById('analysisRegion'),
     horizon: document.getElementById('analysisHorizon'),
     minMag: document.getElementById('analysisMinMag'),
@@ -1023,6 +1024,7 @@
   }
 
   function buildLocalPrediction() {
+    const modelId = analysisEls.model?.value || 'baseline_rate_poisson_v1';
     const horizonHours = Math.min(168, Math.max(1, Number(analysisEls.horizon?.value || 24)));
     const lookbackDays = Math.min(365, Math.max(2, Number(analysisEls.lookback?.value || 30)));
     const minMag = Math.min(10, Math.max(0, Number(analysisEls.minMag?.value || 2.5)));
@@ -1051,6 +1053,7 @@
     )));
     return {
       model_id: 'baseline_rate_poisson_v1_local_fallback',
+      model_label: modelId === 'baseline_rate_poisson_v1' ? 'Baseline rate forecast' : modelId,
       generated_at: now.toISOString(),
       predictions: {
         expected_events: roundMetric(expectedEvents, 2),
@@ -1073,6 +1076,7 @@
   async function runAnalysisForecast() {
     if (!analysisEls.run) return;
     const params = new URLSearchParams({
+      model_id: analysisEls.model?.value || 'baseline_rate_poisson_v1',
       region: analysisEls.region?.value || 'All',
       horizon_hours: analysisEls.horizon?.value || '24',
       minmag: analysisEls.minMag?.value || '2.5',
@@ -1119,6 +1123,7 @@
   async function runAnalysisBacktest() {
     if (!analysisEls.backtestRun) return;
     const params = new URLSearchParams({
+      model_id: analysisEls.model?.value || 'baseline_rate_poisson_v1',
       region: analysisEls.region?.value || 'All',
       horizon_hours: analysisEls.horizon?.value || '24',
       minmag: analysisEls.minMag?.value || '2.5',
@@ -1142,9 +1147,23 @@
   function initAnalysis() {
     if (!analysisEls.run) return;
     syncAnalysisRegions();
+    fetch('/api/models', { cache: 'no-store' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!data?.models || !analysisEls.model) return;
+        analysisEls.model.innerHTML = '';
+        data.models.forEach(model => {
+          const opt = document.createElement('option');
+          opt.value = model.model_id;
+          opt.textContent = model.status === 'active' ? model.label : `${model.label} (${model.status})`;
+          opt.disabled = model.status !== 'active';
+          analysisEls.model.appendChild(opt);
+        });
+      })
+      .catch(() => {});
     analysisEls.run.addEventListener('click', runAnalysisForecast);
     if (analysisEls.backtestRun) analysisEls.backtestRun.addEventListener('click', runAnalysisBacktest);
-    [analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
+    [analysisEls.model, analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
       if (!input) return;
       input.addEventListener('change', runAnalysisForecast);
     });

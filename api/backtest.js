@@ -1,6 +1,6 @@
 const { getPool } = require("./db");
+const { requireRunnableModel } = require("./model-registry");
 
-const MODEL_ID = "baseline_rate_poisson_v1";
 const THRESHOLDS = [5, 6];
 
 function parseNumber(value, fallback) {
@@ -100,6 +100,16 @@ module.exports = async (req, res) => {
   const minMag = clamp(parseNumber(req.query.minmag, 2.5), 0, 10);
   const periods = clamp(Math.floor(parseNumber(req.query.periods, 14)), 3, 60);
   const region = String(req.query.region || "All").trim() || "All";
+  let model;
+  try {
+    model = requireRunnableModel(String(req.query.model_id || "baseline_rate_poisson_v1"));
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      error: err.message,
+      model: err.model,
+      available_status: "registered_not_implemented",
+    });
+  }
   const now = new Date();
   const totalHours = lookbackDays * 24 + periods * horizonHours;
   const start = new Date(now.getTime() - totalHours * 60 * 60 * 1000);
@@ -124,7 +134,10 @@ module.exports = async (req, res) => {
       windows.push(forecastWindow(events, { anchor, horizonHours, lookbackDays }));
     }
     return res.status(200).json({
-      model_id: MODEL_ID,
+      model_id: model.model_id,
+      model_family: model.model_family,
+      model_version: model.model_version,
+      model_label: model.label,
       region,
       horizon_hours: horizonHours,
       lookback_days: lookbackDays,

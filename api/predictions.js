@@ -1,7 +1,6 @@
 const { getPool } = require("./db");
+const { requireRunnableModel } = require("./model-registry");
 
-const MODEL_ID = "baseline_rate_poisson_v1";
-const MODEL_FAMILY = "rate_forecast";
 const MAG_THRESHOLDS = [3, 5, 6];
 
 function parseNumber(value, fallback) {
@@ -39,7 +38,7 @@ function eventMagnitude(row) {
   return Number.isFinite(mag) ? mag : null;
 }
 
-function buildPrediction(rows, { region, horizonHours, minMag, lookbackDays }) {
+function buildPrediction(rows, { model, region, horizonHours, minMag, lookbackDays }) {
   const now = new Date();
   const events = rows
     .map(row => ({
@@ -91,9 +90,10 @@ function buildPrediction(rows, { region, horizonHours, minMag, lookbackDays }) {
   explanations.push("This is a statistical activity forecast, not an exact earthquake prediction.");
 
   return {
-    model_id: MODEL_ID,
-    model_family: MODEL_FAMILY,
-    model_version: "1.0.0",
+    model_id: model.model_id,
+    model_family: model.model_family,
+    model_version: model.model_version,
+    model_label: model.label,
     compatible_model_slot: "professor_gu_equation_adapter",
     region,
     horizon_hours: horizonHours,
@@ -137,6 +137,16 @@ module.exports = async (req, res) => {
   const lookbackDays = clamp(parseNumber(req.query.lookback_days, 30), 2, 365);
   const minMag = clamp(parseNumber(req.query.minmag, 2.5), 0, 10);
   const region = String(req.query.region || "All").trim() || "All";
+  let model;
+  try {
+    model = requireRunnableModel(String(req.query.model_id || "baseline_rate_poisson_v1"));
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      error: err.message,
+      model: err.model,
+      available_status: "registered_not_implemented",
+    });
+  }
   const start = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
 
   let client;
@@ -153,7 +163,7 @@ module.exports = async (req, res) => {
       `,
       [start.toISOString()]
     );
-    const prediction = buildPrediction(rows, { region, horizonHours, minMag, lookbackDays });
+    const prediction = buildPrediction(rows, { model, region, horizonHours, minMag, lookbackDays });
     return res.status(200).json(prediction);
   } catch (err) {
     console.error("Predictions query error:", err);
