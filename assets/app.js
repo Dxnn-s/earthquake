@@ -22,11 +22,11 @@
       text:         isDark ? '#f6f8ff'                   : '#1a2744',
       grid:         isDark ? 'rgba(36,52,82,0.6)'        : 'rgba(197,210,230,0.6)',
       tooltipBg:    isDark ? 'rgba(12,18,34,0.95)'       : 'rgba(255,255,255,0.95)',
-      tooltipBorder:isDark ? '#4ea1ff'                   : '#2563eb',
-      accent:       isDark ? '#4ea1ff'                   : '#2563eb',
-      accentBg:     isDark ? 'rgba(78,161,255,0.1)'      : 'rgba(37,99,235,0.1)',
-      orange:       isDark ? '#ff8c00'                   : '#d97706',
-      orangeBg:     isDark ? 'rgba(255,140,0,0.1)'       : 'rgba(217,119,6,0.1)',
+      tooltipBorder:isDark ? '#2dd4bf'                   : '#0f766e',
+      accent:       isDark ? '#2dd4bf'                   : '#0f766e',
+      accentBg:     isDark ? 'rgba(45,212,191,0.12)'     : 'rgba(13,148,136,0.12)',
+      orange:       isDark ? '#f59e0b'                   : '#b45309',
+      orangeBg:     isDark ? 'rgba(245,158,11,0.12)'     : 'rgba(180,83,9,0.1)',
     };
   }
 
@@ -697,13 +697,13 @@
   function setQuickStatus(msg, isError) {
     if (!quickEls.status) return;
     quickEls.status.textContent = msg || '';
-    quickEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+    quickEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
   
   function setCustomStatus(msg, isError) {
     if (!customEls.status) return;
     customEls.status.textContent = msg || '';
-    customEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+    customEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
   function setSubscriptionStatus(msg, tone) {
@@ -779,9 +779,9 @@
       if (!subCircle) {
         subCircle = L.circle(latLng, {
           radius: radius * 1000,
-          color: '#4ea1ff',
+          color: '#2dd4bf',
           weight: 2,
-          fillColor: '#4ea1ff',
+          fillColor: '#2dd4bf',
           fillOpacity: 0.14,
         }).addTo(subMap);
       }
@@ -1019,19 +1019,19 @@
   function setAnalysisStatus(message, isError = false) {
     if (!analysisEls.status) return;
     analysisEls.status.textContent = message || '';
-    analysisEls.status.style.color = isError ? '#f87171' : 'var(--muted)';
+    analysisEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
   function setBacktestStatus(message, isError = false) {
     if (!analysisEls.backtestStatus) return;
     analysisEls.backtestStatus.textContent = message || '';
-    analysisEls.backtestStatus.style.color = isError ? '#f87171' : 'var(--muted)';
+    analysisEls.backtestStatus.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
   function setHistoryStatus(message, isError = false) {
     if (!analysisEls.historyStatus) return;
     analysisEls.historyStatus.textContent = message || '';
-    analysisEls.historyStatus.style.color = isError ? '#f87171' : 'var(--muted)';
+    analysisEls.historyStatus.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
   function renderPrediction(data) {
@@ -1280,7 +1280,7 @@
     const setLogStatus = (msg, isError = false) => {
       if (!status) return;
       status.textContent = msg || '';
-      status.style.color = isError ? '#f87171' : 'var(--muted)';
+      status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
     };
 
     const renderRows = (rows) => {
@@ -2016,8 +2016,8 @@
           label: 'Magnitude',
           data: points,
           type: 'bar',
-          backgroundColor: 'rgba(78,161,255,0.5)',
-          borderColor: 'rgba(78,161,255,1)',
+          backgroundColor: 'rgba(45,212,191,0.42)',
+          borderColor: 'rgba(45,212,191,1)',
           borderWidth: 1,
           barThickness: 8,
           maxBarThickness: 12,
@@ -2033,8 +2033,8 @@
           label: 'Depth (km)',
           data: points,
           type: 'bar',
-          backgroundColor: 'rgba(255,140,0,0.5)',
-          borderColor: 'rgba(255,140,0,1)',
+          backgroundColor: 'rgba(245,158,11,0.42)',
+          borderColor: 'rgba(245,158,11,1)',
           borderWidth: 1,
           barThickness: 8,
           maxBarThickness: 12,
@@ -2139,7 +2139,7 @@
     if (mag >= 7) return '#dc2626';
     if (mag >= 6) return '#ea580c';
     if (mag >= 5) return '#f59e0b';
-    if (mag >= 3) return '#2563eb';
+    if (mag >= 3) return '#2dd4bf';
     return '#10b981';
   }
 
@@ -2778,6 +2778,7 @@
       
       // Create chart
       const ctx = chartCanvas.getContext('2d');
+      const c = getChartColors();
       queryChart = new Chart(ctx, {
         type: 'line',
         data: {
@@ -2785,16 +2786,16 @@
             {
               label: 'Magnitude',
               data: chartData.map(d => ({ x: d.time, y: d.mag })),
-              borderColor: 'rgba(78,161,255,1)',
-              backgroundColor: 'rgba(78,161,255,0.1)',
+              borderColor: c.accent,
+              backgroundColor: c.accentBg,
               yAxisID: 'y',
               tension: 0.1,
             },
             {
               label: 'Depth (km)',
               data: chartData.map(d => ({ x: d.time, y: d.depth })),
-              borderColor: 'rgba(255,140,0,1)',
-              backgroundColor: 'rgba(255,140,0,0.1)',
+              borderColor: c.orange,
+              backgroundColor: c.orangeBg,
               yAxisID: 'y1',
               tension: 0.1,
             }
@@ -2815,9 +2816,9 @@
                 tooltipFormat: 'PP HH:mm',
               },
               ticks: {
-                color: '#f6f8ff',
+                color: c.text,
               },
-              grid: { color: 'rgba(36, 52, 82, 0.6)' },
+              grid: { color: c.grid },
             },
             y: {
               type: 'linear',
@@ -2826,10 +2827,10 @@
               title: {
                 display: true,
                 text: 'Magnitude',
-                color: '#4ea1ff',
+                color: c.accent,
               },
-              ticks: { color: '#4ea1ff' },
-              grid: { color: 'rgba(36, 52, 82, 0.6)' },
+              ticks: { color: c.accent },
+              grid: { color: c.grid },
             },
             y1: {
               type: 'linear',
@@ -2838,9 +2839,9 @@
               title: {
                 display: true,
                 text: 'Depth (km)',
-                color: '#ff8c00',
+                color: c.orange,
               },
-              ticks: { color: '#ff8c00' },
+              ticks: { color: c.orange },
               grid: {
                 drawOnChartArea: false,
               },
@@ -2850,15 +2851,15 @@
             legend: {
               display: true,
               labels: {
-                color: '#f6f8ff',
+                color: c.text,
               },
             },
             tooltip: {
-              backgroundColor: 'rgba(12, 18, 34, 0.95)',
-              borderColor: '#4ea1ff',
+              backgroundColor: c.tooltipBg,
+              borderColor: c.tooltipBorder,
               borderWidth: 1,
-              titleColor: '#f6f8ff',
-              bodyColor: '#f6f8ff',
+              titleColor: c.text,
+              bodyColor: c.text,
             },
           },
         },
