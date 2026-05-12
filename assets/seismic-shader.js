@@ -68,7 +68,7 @@
       vec2 pointer = (u_pointer / u_resolution.xy) * 2.0 - 1.0;
       pointer.x *= u_resolution.x / u_resolution.y;
 
-      float t = u_time * 0.055;
+      float t = u_time * 0.026;
       vec2 flow = vec2(
         fbm(p * 1.7 + vec2(t * 0.9, -t * 0.35)),
         fbm(p * 1.7 + vec2(-t * 0.28, t * 0.72) + 4.2)
@@ -83,7 +83,7 @@
 
       vec2 epicenter = vec2(-0.32, 0.18);
       float rippleDist = distance(warped, epicenter);
-      float ripple = sin((rippleDist - t * 1.65) * 34.0);
+      float ripple = sin((rippleDist - t * 0.92) * 34.0);
       ripple = smoothstep(0.96, 1.0, ripple) * smoothstep(1.2, 0.0, rippleDist);
 
       float pointerPulse = smoothstep(0.42, 0.0, distance(warped, pointer)) * 0.42;

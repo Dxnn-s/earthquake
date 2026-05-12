@@ -551,6 +551,26 @@ async function loadSubscription(client, token) {
   return row;
 }
 
+async function attachSubscriptionToSessionUser(client, req, sub) {
+  if (!sub || sub.account_id) return sub;
+  const user = await getSessionUser(client, req);
+  if (!user) return sub;
+  if (sub.email && String(sub.email).toLowerCase() !== String(user.email).toLowerCase()) return sub;
+  const { rows } = await client.query(
+    `
+    UPDATE alert_subscriptions
+    SET account_id = $2, updated_at = NOW()
+    WHERE id = $1
+      AND account_id IS NULL
+    RETURNING *
+    `,
+    [sub.id, user.id]
+  );
+  const updated = rows[0] || sub;
+  updated.carrier = inferCarrier(updated);
+  return updated;
+}
+
 module.exports = async (req, res) => {
   if (!process.env.DATABASE_URL) {
     return res.status(500).send(errorPage(req, "Setup Needed", "DATABASE_URL is not configured.", 500).html);
@@ -572,11 +592,12 @@ module.exports = async (req, res) => {
       return await handleAuth(req, res, client);
     }
 
-    const sub = await loadSubscription(client, token);
+    let sub = await loadSubscription(client, token);
     if (!sub) {
       const err = errorPage(req, "Subscription Not Found", "This management link does not match a subscription.", 404);
       return res.status(err.status).send(err.html);
     }
+    sub = await attachSubscriptionToSessionUser(client, req, sub);
 
     if (req.method === "GET") {
       return res.status(200).send(page({ req, sub, token }));

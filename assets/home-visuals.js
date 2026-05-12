@@ -70,12 +70,15 @@
     }
 
     const continents = [
-      [[-168, 70], [-130, 72], [-96, 60], [-72, 45], [-82, 26], [-104, 18], [-123, 31], [-145, 52]],
-      [[-84, 12], [-66, 8], [-54, -10], [-58, -28], [-70, -55], [-80, -38], [-76, -15]],
-      [[-18, 35], [8, 70], [44, 58], [76, 54], [120, 48], [150, 30], [120, 8], [76, 18], [40, 6], [18, -34], [-8, -30], [-16, 4]],
-      [[112, -10], [154, -18], [146, -40], [118, -44], [108, -24]],
-      [[-52, 76], [-22, 72], [-34, 60], [-58, 62]],
-      [[-180, -62], [180, -62], [180, -84], [-180, -84]],
+      [[-168, 71], [-150, 70], [-137, 60], [-126, 50], [-123, 42], [-117, 34], [-105, 29], [-96, 24], [-88, 29], [-82, 25], [-80, 31], [-75, 36], [-68, 45], [-62, 51], [-74, 58], [-94, 61], [-111, 68], [-132, 72]],
+      [[-82, 12], [-73, 11], [-66, 5], [-60, -4], [-52, -14], [-50, -25], [-57, -36], [-65, -48], [-72, -55], [-76, -43], [-73, -32], [-78, -20], [-81, -6]],
+      [[-18, 36], [-6, 50], [10, 58], [28, 61], [47, 55], [60, 48], [78, 51], [98, 55], [122, 49], [141, 39], [146, 25], [130, 12], [108, 8], [91, 16], [74, 20], [58, 14], [42, 8], [35, -1], [28, -12], [22, -24], [15, -34], [3, -34], [-7, -26], [-12, -10], [-16, 8], [-10, 22]],
+      [[36, 31], [46, 29], [54, 18], [51, 10], [42, 12], [34, 22]],
+      [[72, 8], [82, 22], [92, 25], [98, 15], [88, 7], [78, 5]],
+      [[103, 1], [117, 5], [129, 0], [123, -8], [110, -7]],
+      [[112, -11], [132, -12], [154, -24], [146, -39], [126, -43], [113, -31]],
+      [[-52, 77], [-35, 74], [-24, 68], [-34, 61], [-52, 62], [-62, 68]],
+      [[-180, -62], [-120, -66], [-60, -64], [0, -68], [62, -64], [122, -67], [180, -62], [180, -84], [-180, -84]],
     ];
 
     function project(point) {
@@ -194,6 +197,38 @@
   const events = new THREE.Points(eventGeometry, eventMaterial);
   group.add(events);
 
+  let isDragging = false;
+  let lastPointer = { x: 0, y: 0 };
+  let velocity = { x: 0, y: 0 };
+  let manualRotation = { x: -0.08, y: 0 };
+
+  globeCanvas.addEventListener('pointerdown', event => {
+    isDragging = true;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    velocity = { x: 0, y: 0 };
+    globeCanvas.setPointerCapture?.(event.pointerId);
+  });
+
+  globeCanvas.addEventListener('pointermove', event => {
+    if (!isDragging) return;
+    const dx = event.clientX - lastPointer.x;
+    const dy = event.clientY - lastPointer.y;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    velocity.x = dx * 0.006;
+    velocity.y = dy * 0.004;
+    manualRotation.y += velocity.x;
+    manualRotation.x += velocity.y;
+    manualRotation.x = Math.max(-0.9, Math.min(0.9, manualRotation.x));
+  });
+
+  function stopDragging(event) {
+    isDragging = false;
+    if (event?.pointerId != null) globeCanvas.releasePointerCapture?.(event.pointerId);
+  }
+
+  globeCanvas.addEventListener('pointerup', stopDragging);
+  globeCanvas.addEventListener('pointercancel', stopDragging);
+
   const sparkGeometry = new THREE.BufferGeometry();
   const sparkPositions = [];
   for (let i = 0; i < 900; i += 1) {
@@ -272,10 +307,17 @@
   function render(time) {
     frameId = null;
     const t = time * 0.001;
-    group.rotation.y = t * 0.16;
-    group.rotation.x = Math.sin(t * 0.27) * 0.08;
-    sparks.rotation.y = -t * 0.025;
-    halo.material.opacity = 0.08 + Math.sin(t * 1.4) * 0.025;
+    if (!isDragging) {
+      manualRotation.y += 0.00065 + velocity.x;
+      manualRotation.x += velocity.y;
+      manualRotation.x = Math.max(-0.9, Math.min(0.9, manualRotation.x));
+      velocity.x *= 0.94;
+      velocity.y *= 0.9;
+    }
+    group.rotation.y = manualRotation.y;
+    group.rotation.x = manualRotation.x + Math.sin(t * 0.12) * 0.035;
+    sparks.rotation.y = -t * 0.01;
+    halo.material.opacity = 0.08 + Math.sin(t * 0.55) * 0.025;
     renderer.render(scene, camera);
     if (!document.hidden) frameId = requestAnimationFrame(render);
   }
