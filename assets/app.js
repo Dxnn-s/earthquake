@@ -131,6 +131,7 @@
     mapTimeSlider: document.getElementById('mapTimeSlider'),
     mapTimeDisplay: document.getElementById('mapTimeDisplay'),
     mapShowAll: document.getElementById('mapShowAll'),
+    regionalRiskGrid: document.getElementById('regionalRiskGrid'),
     summaryCount: document.getElementById('summaryCount'),
     summaryStrongest: document.getElementById('summaryStrongest'),
     summaryDeepest: document.getElementById('summaryDeepest'),
@@ -2223,6 +2224,35 @@
       map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
       state.mapFitted = true;
     }
+    updateRegionalRiskGrid(windowRows);
+  }
+
+  function updateRegionalRiskGrid(rows) {
+    if (!els.regionalRiskGrid) return;
+    const groups = new Map();
+    const now = new Date();
+    (rows || []).forEach(row => {
+      const region = row.region || extractRegion(row.place) || 'Unknown';
+      const mag = Number(row.mag);
+      if (!Number.isFinite(mag) || !row.time) return;
+      const item = groups.get(region) || { region, count: 0, strongest: 0, latest: null };
+      item.count += 1;
+      item.strongest = Math.max(item.strongest, mag);
+      item.latest = !item.latest || row.time > item.latest ? row.time : item.latest;
+      groups.set(region, item);
+    });
+    const ranked = Array.from(groups.values()).map(item => {
+      const ageHours = item.latest ? Math.max(0, (now - item.latest) / 36e5) : 168;
+      const recency = Math.max(0, 1 - ageHours / 168);
+      const score = Math.round(Math.min(100, item.count * 4 + item.strongest * 8 + recency * 18));
+      return { ...item, score };
+    }).sort((a, b) => b.score - a.score).slice(0, 8);
+    els.regionalRiskGrid.innerHTML = ranked.length ? ranked.map(item => `
+      <div class="regional-risk-item">
+        <strong>${escapeHtml(item.region)}</strong>
+        <span>Score ${escapeHtml(item.score)} / ${escapeHtml(item.count)} events / M${escapeHtml(item.strongest.toFixed(1))}</span>
+      </div>
+    `).join('') : '<div class="muted">No regional activity in this map timeframe.</div>';
   }
 
   function updateChart() {

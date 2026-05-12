@@ -310,6 +310,43 @@ body {
   background: var(--surface);
 }
 
+.map-risk-panel {
+  margin-top: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.regional-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.regional-risk-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  min-width: 0;
+}
+
+.regional-risk-item strong,
+.regional-risk-item span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.regional-risk-item span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .quake-marker {
   border: 2px solid #ffffff;
   border-radius: 999px;
@@ -1639,6 +1676,7 @@ body {
   .analysis-detail-grid,
   .analysis-backtest-grid,
   .backtest-window,
+  .regional-risk-grid,
   .map-controls,
   .map-window-control,
   .map-timeline {
