@@ -259,6 +259,24 @@ def find_candidate_clusters(conn, ev: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rows or []
 
 
+def find_existing_cluster_for_source(conn, ev: Dict[str, Any]) -> Optional[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT m.v1_id
+            FROM earthquakes_v0 ev
+            JOIN v1_membership m ON m.v0_id = ev.v0_id
+            WHERE ev.src = %s
+              AND ev.src_event_id = %s
+            ORDER BY ev.updated_src DESC NULLS LAST, ev.time_utc DESC
+            LIMIT 1
+            """,
+            (ev["src"], ev["src_event_id"]),
+        )
+        row = cur.fetchone()
+    return row["v1_id"] if row else None
+
+
 def classify_match(ev: Dict[str, Any], cluster: Dict[str, Any]) -> Optional[str]:
     dt_seconds = abs((ev["time_utc"] - cluster["time_utc"]).total_seconds())
     dist_km = (cluster["dist_m"] or 0.0) / 1000.0
@@ -550,8 +568,8 @@ def send_smtp_message(recipients: List[str], subject: str, body: str, label: str
         return False
 
 
-def send_alert_email(payload: Dict[str, Any]) -> bool:
-    recipients = split_recipients(ALERT_EMAIL_TO)
+def send_alert_email(payload: Dict[str, Any], recipients: Optional[List[str]] = None) -> bool:
+    recipients = recipients if recipients is not None else split_recipients(ALERT_EMAIL_TO)
     return send_smtp_message(
         recipients,
         f"[Earthquake Alert] {alert_title(payload)}",
@@ -560,8 +578,8 @@ def send_alert_email(payload: Dict[str, Any]) -> bool:
     )
 
 
-def send_alert_sms(payload: Dict[str, Any]) -> bool:
-    recipients = split_recipients(ALERT_SMS_TO)
+def send_alert_sms(payload: Dict[str, Any], recipients: Optional[List[str]] = None) -> bool:
+    recipients = recipients if recipients is not None else split_recipients(ALERT_SMS_TO)
     return send_smtp_message(
         recipients,
         f"Earthquake {payload.get('best_mag') or ''}".strip(),
@@ -570,8 +588,8 @@ def send_alert_sms(payload: Dict[str, Any]) -> bool:
     )
 
 
-def send_twilio_sms(payload: Dict[str, Any]) -> bool:
-    recipients = split_recipients(TWILIO_TO_NUMBERS)
+def send_twilio_sms(payload: Dict[str, Any], recipients: Optional[List[str]] = None) -> bool:
+    recipients = recipients if recipients is not None else split_recipients(TWILIO_TO_NUMBERS)
     if not recipients:
         return False
     if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_FROM_NUMBER:
@@ -630,14 +648,44 @@ def load_matching_subscriptions(conn, payload: Dict[str, Any]) -> List[Dict[str,
     return [row for row in rows if subscription_matches(row, payload)]
 
 
-def subscription_alert_already_sent(conn, subscription_id: str, v1_id: str, threshold: float) -> bool:
+def normalize_recipient(value: Optional[str]) -> str:
+    return str(value or "").strip().lower()
+
+
+def filter_legacy_recipients(recipients: List[str], subscription_values: List[Optional[str]], label: str) -> List[str]:
+    subscription_set = {normalize_recipient(value) for value in subscription_values if normalize_recipient(value)}
+    filtered = [recipient for recipient in recipients if normalize_recipient(recipient) not in subscription_set]
+    skipped = len(recipients) - len(filtered)
+    if skipped:
+        print(f"[alerts] skipped {skipped} legacy {label} recipient(s) already covered by matching subscriptions")
+    return filtered
+
+
+def subscription_alert_already_sent(conn, subscription_id: str, payload: Dict[str, Any], threshold: float) -> bool:
+    source_event_id = payload.get("canonical_src_event_id")
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT 1 FROM subscription_alerts_sent
             WHERE subscription_id = %s AND v1_id = %s AND threshold = %s
             """,
-            (subscription_id, v1_id, threshold),
+            (subscription_id, payload["v1_id"], threshold),
+        )
+        if cur.fetchone():
+            return True
+        if not source_event_id:
+            return False
+        cur.execute(
+            """
+            SELECT 1
+            FROM subscription_alerts_sent sent
+            JOIN earthquake_clusters_v1 cluster ON cluster.v1_id = sent.v1_id
+            WHERE sent.subscription_id = %s
+              AND sent.threshold = %s
+              AND cluster.canonical_src_event_id = %s
+            LIMIT 1
+            """,
+            (subscription_id, threshold, source_event_id),
         )
         return bool(cur.fetchone())
 
@@ -706,7 +754,7 @@ def subscription_body(payload: Dict[str, Any], sub: Dict[str, Any]) -> str:
 
 def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) -> None:
     threshold = float(sub["min_mag"])
-    if subscription_alert_already_sent(conn, sub["id"], payload["v1_id"], threshold):
+    if subscription_alert_already_sent(conn, sub["id"], payload, threshold):
         return
     delivered = False
     if sub.get("email_enabled") and sub.get("email"):
@@ -915,16 +963,32 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
         "place": state.get("place"),
         "canonical_src_event_id": state.get("canonical_src_event_id"),
     }
+    matching_subscriptions = load_matching_subscriptions(conn, payload)
 
     if should_fire_global_alert(conn, v1_id, best_mag_float, prev_best_mag):
+        legacy_email_recipients = filter_legacy_recipients(
+            split_recipients(ALERT_EMAIL_TO),
+            [sub.get("email") for sub in matching_subscriptions if sub.get("email_enabled")],
+            "email",
+        )
+        legacy_sms_recipients = filter_legacy_recipients(
+            split_recipients(ALERT_SMS_TO),
+            [sub.get("sms_gateway") for sub in matching_subscriptions if sub.get("sms_enabled")],
+            "SMS gateway",
+        )
+        legacy_twilio_recipients = filter_legacy_recipients(
+            split_recipients(TWILIO_TO_NUMBERS),
+            [sub.get("phone_e164") for sub in matching_subscriptions if sub.get("sms_enabled")],
+            "Twilio SMS",
+        )
         send_webhook(payload)
-        send_alert_email(payload)
-        send_alert_sms(payload)
-        send_twilio_sms(payload)
+        send_alert_email(payload, legacy_email_recipients)
+        send_alert_sms(payload, legacy_sms_recipients)
+        send_twilio_sms(payload, legacy_twilio_recipients)
         record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
         print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 
-    for sub in load_matching_subscriptions(conn, payload):
+    for sub in matching_subscriptions:
         send_subscription_alert(conn, sub, payload)
 
 
@@ -987,15 +1051,16 @@ def update_v1_clusters(conn, v0_ids: List[int]) -> None:
         if ev is None:
             continue
         prev_best_mag: Optional[float] = None
-        candidates = find_candidate_clusters(conn, ev)
-        match_v1: Optional[str] = None
-        for cand in candidates:
-            match_type = classify_match(ev, cand)
-            if match_type == "strict":
-                match_v1 = cand["v1_id"]
-                break
-            if match_type == "relaxed" and match_v1 is None:
-                match_v1 = cand["v1_id"]
+        match_v1: Optional[str] = find_existing_cluster_for_source(conn, ev)
+        if match_v1 is None:
+            candidates = find_candidate_clusters(conn, ev)
+            for cand in candidates:
+                match_type = classify_match(ev, cand)
+                if match_type == "strict":
+                    match_v1 = cand["v1_id"]
+                    break
+                if match_type == "relaxed" and match_v1 is None:
+                    match_v1 = cand["v1_id"]
         if match_v1 is None:
             match_v1 = create_cluster(conn, ev)
         else:
