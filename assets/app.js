@@ -230,6 +230,18 @@
     schemaStatus: document.getElementById('devSchemaStatus'),
     schemaDetail: document.getElementById('devSchemaDetail'),
   };
+
+  const accountEls = {
+    status: document.getElementById('accountStatus'),
+    formTitle: document.getElementById('accountFormTitle'),
+    email: document.getElementById('accountEmail'),
+    password: document.getElementById('accountPassword'),
+    login: document.getElementById('accountLogin'),
+    register: document.getElementById('accountRegister'),
+    logout: document.getElementById('accountLogout'),
+    refresh: document.getElementById('accountRefresh'),
+    rules: document.getElementById('accountRules'),
+  };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
   // Scope the custom builder controls to their container to avoid clashing with dev-tools inputs
@@ -1422,6 +1434,94 @@
     if (!devStatusEls.refresh) return;
     devStatusEls.refresh.addEventListener('click', refreshDeveloperStatus);
   }
+
+  function setAccountStatus(message, isError = false) {
+    if (!accountEls.status) return;
+    accountEls.status.textContent = message || '';
+    accountEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
+  }
+
+  function renderAccount(data) {
+    if (!accountEls.rules) return;
+    const user = data?.user;
+    if (accountEls.formTitle) accountEls.formTitle.textContent = user ? `Signed in as ${user.email}` : 'Sign in or create account';
+    if (accountEls.login) accountEls.login.style.display = user ? 'none' : '';
+    if (accountEls.register) accountEls.register.style.display = user ? 'none' : '';
+    if (accountEls.logout) accountEls.logout.style.display = user ? '' : 'none';
+    if (accountEls.email && user) accountEls.email.value = user.email;
+    accountEls.rules.innerHTML = '';
+    if (!user) {
+      accountEls.rules.innerHTML = '<p class="muted">Log in to view account-linked subscriptions.</p>';
+      setAccountStatus('Not signed in.');
+      return;
+    }
+    const subs = Array.isArray(data.subscriptions) ? data.subscriptions : [];
+    setAccountStatus(`Signed in. ${subs.length} linked alert rule(s).`);
+    if (!subs.length) {
+      accountEls.rules.innerHTML = '<p class="muted">No alert rules are linked yet. New subscriptions created while signed in will appear here.</p>';
+      return;
+    }
+    subs.forEach(sub => {
+      const div = document.createElement('div');
+      div.className = 'account-rule';
+      const scope = sub.latitude != null && sub.longitude != null && sub.radius_km != null
+        ? `within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(3)}, ${Number(sub.longitude).toFixed(3)}`
+        : 'worldwide';
+      const stateText = sub.paused_at ? 'Paused' : (sub.confirmed_at ? 'Active' : 'Pending confirmation');
+      div.innerHTML = `
+        <strong>M${Number(sub.min_mag || 0).toFixed(1)}+ ${escapeHtml(scope)}</strong>
+        <span>${escapeHtml(stateText)} / ${escapeHtml(sub.delivery_mode || 'instant')}</span>
+        ${sub.manage_url ? `<span><a class="api-link" href="${escapeHtml(sub.manage_url)}">Manage rule</a></span>` : ''}
+      `;
+      accountEls.rules.appendChild(div);
+    });
+  }
+
+  async function loadAccount() {
+    if (!accountEls.status) return null;
+    try {
+      setAccountStatus('Checking account...');
+      const res = await fetch('/api/manage?auth=me', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      renderAccount(data);
+      return data;
+    } catch (err) {
+      setAccountStatus(`Account check failed: ${err.message}`, true);
+      return null;
+    }
+  }
+
+  async function submitAccount(action) {
+    try {
+      const body = { action };
+      if (action !== 'logout') {
+        body.email = accountEls.email?.value?.trim();
+        body.password = accountEls.password?.value || '';
+      }
+      setAccountStatus(action === 'register' ? 'Creating account...' : (action === 'login' ? 'Signing in...' : 'Signing out...'));
+      const res = await fetch('/api/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (accountEls.password) accountEls.password.value = '';
+      await loadAccount();
+    } catch (err) {
+      setAccountStatus(err.message, true);
+    }
+  }
+
+  function initAccount() {
+    if (!accountEls.status) return;
+    if (accountEls.login) accountEls.login.addEventListener('click', () => submitAccount('login'));
+    if (accountEls.register) accountEls.register.addEventListener('click', () => submitAccount('register'));
+    if (accountEls.logout) accountEls.logout.addEventListener('click', () => submitAccount('logout'));
+    if (accountEls.refresh) accountEls.refresh.addEventListener('click', loadAccount);
+    loadAccount();
+  }
   
   function normalizeApiRows(data) {
     let features = [];
@@ -2594,6 +2694,7 @@
     initDashboardTabs();
     initDeliveryLogs();
     initDeveloperStatus();
+    initAccount();
     try {
       if (window.EMBED_MODE) applyEmbedParams();
       setStatus('Loading latest earthquake data…');

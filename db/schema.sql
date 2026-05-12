@@ -123,6 +123,28 @@ CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND paused_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
 
+CREATE TABLE IF NOT EXISTS user_accounts (
+    id UUID PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id UUID PRIMARY KEY,
+    account_id UUID NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_account
+    ON user_sessions (account_id, expires_at DESC);
+
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES user_accounts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_account
+    ON alert_subscriptions (account_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
     subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE CASCADE,
     v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE CASCADE,
@@ -201,6 +223,8 @@ ALTER TABLE earthquake_clusters_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE v1_membership         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alerts_fired          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_subscriptions   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_accounts         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_sessions         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_alerts_sent ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_delivery_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_rate_limits ENABLE ROW LEVEL SECURITY;

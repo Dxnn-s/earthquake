@@ -130,6 +130,7 @@
       <button class="tab-btn" type="button" data-tab="alerts">Alerts</button>
       <button class="tab-btn" type="button" data-tab="query">Query Builder</button>
       <button class="tab-btn" type="button" data-tab="developer">Developer</button>
+      <button class="tab-btn" type="button" data-tab="account">Account</button>
     </nav>
 
     <section id="tab-home" class="tab-panel active" data-panel="home">
@@ -766,10 +767,47 @@
       </section>
     </section>
 
+    <section id="tab-account" class="tab-panel" data-panel="account">
+      <section class="account-panel">
+        <div class="account-header">
+          <div>
+            <h3>Account</h3>
+            <p class="muted">Save alert rules to one login while keeping email management links working.</p>
+          </div>
+          <button id="accountRefresh" class="btn-ghost" type="button">Refresh</button>
+        </div>
+        <div id="accountStatus" class="analysis-status muted">Checking account...</div>
+        <div class="account-layout">
+          <form id="accountForm" class="account-card">
+            <h4 id="accountFormTitle">Sign in or create account</h4>
+            <label>
+              Email
+              <input id="accountEmail" type="email" autocomplete="email" placeholder="you@example.com" />
+            </label>
+            <label>
+              Password
+              <input id="accountPassword" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" />
+            </label>
+            <div class="account-actions">
+              <button id="accountLogin" class="test-btn primary" type="button">Log In</button>
+              <button id="accountRegister" class="btn-ghost" type="button">Create Account</button>
+              <button id="accountLogout" class="btn-ghost" type="button" style="display:none;">Log Out</button>
+            </div>
+          </form>
+          <div class="account-card">
+            <h4>Your Alert Rules</h4>
+            <div id="accountRules" class="account-rules">
+              <p class="muted">Log in to view account-linked subscriptions.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
     <footer class="app-footer"></footer>
 
     <script src="assets/seismic-shader.js?v=20260512-home"></script>
-    <script src="assets/home-visuals.js?v=20260512-home"></script>
-    <script src="assets/app.js?v=20260512-home"></script>
+    <script src="assets/home-visuals.js?v=20260512-auth"></script>
+    <script src="assets/app.js?v=20260512-auth"></script>
   </body>
   </html>

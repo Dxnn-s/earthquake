@@ -1,5 +1,17 @@
+const crypto = require("crypto");
 const { getPool } = require("../lib/db");
 const { actionEmailHtml, sendMail } = require("../lib/mailer");
+const {
+  clearSessionCookie,
+  createSession,
+  destroySession,
+  ensureAuthSchema,
+  getSessionUser,
+  hashPassword,
+  isValidEmail: isValidAccountEmail,
+  sessionCookie,
+  verifyPassword,
+} = require("../lib/auth");
 
 const CARRIER_GATEWAYS = {
   att: "txt.att.net",
@@ -49,6 +61,12 @@ function parseBody(req) {
     return Object.fromEntries(new URLSearchParams(req.body));
   }
   return {};
+}
+
+function wantsJson(req) {
+  return String(req.headers.accept || "").includes("application/json") ||
+    String(req.headers["content-type"] || "").includes("application/json") ||
+    req.query.auth;
 }
 
 function selected(value, current) {
@@ -394,6 +412,7 @@ function errorPage(req, title, message, status = 400) {
 }
 
 async function ensureManageColumns(client) {
+  await ensureAuthSchema(client);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
@@ -411,6 +430,101 @@ async function ensureManageColumns(client) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+}
+
+function publicSubscription(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    phone_e164: row.phone_e164,
+    min_mag: row.min_mag,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    radius_km: row.radius_km,
+    delivery_mode: row.delivery_mode || "instant",
+    confirmed_at: row.confirmed_at,
+    paused_at: row.paused_at,
+    created_at: row.created_at,
+    manage_url: row.manage_token ? `/api/manage?token=${row.manage_token}` : null,
+  };
+}
+
+async function handleAuth(req, res, client) {
+  await ensureManageColumns(client);
+  const body = req.method === "POST" ? parseBody(req) : {};
+  const action = String(body.action || req.query.auth || "");
+
+  if (req.method === "GET" && action === "me") {
+    const user = await getSessionUser(client, req);
+    if (!user) return res.status(200).json({ user: null, subscriptions: [] });
+    const { rows } = await client.query(
+      `
+      SELECT id, email, phone_e164, min_mag, latitude, longitude, radius_km,
+             delivery_mode, confirmed_at, paused_at, created_at, manage_token
+      FROM alert_subscriptions
+      WHERE account_id = $1
+        AND unsubscribed_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 50
+      `,
+      [user.id]
+    );
+    return res.status(200).json({ user: { id: user.id, email: user.email }, subscriptions: rows.map(publicSubscription) });
+  }
+
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  if (action === "logout") {
+    await destroySession(client, req);
+    res.setHeader("Set-Cookie", clearSessionCookie());
+    return res.status(200).json({ ok: true });
+  }
+
+  const email = String(body.email || "").trim().toLowerCase();
+  const password = String(body.password || "");
+  if (!isValidAccountEmail(email)) return res.status(400).json({ error: "Enter a valid email address" });
+  if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
+
+  if (action === "register") {
+    const accountId = crypto.randomUUID();
+    try {
+      await client.query(
+        `
+        INSERT INTO user_accounts (id, email, password_hash)
+        VALUES ($1, $2, $3)
+        `,
+        [accountId, email, hashPassword(password)]
+      );
+    } catch (err) {
+      if (err.code === "23505") return res.status(409).json({ error: "An account with this email already exists" });
+      throw err;
+    }
+    await client.query(
+      `
+      UPDATE alert_subscriptions
+      SET account_id = $1, updated_at = NOW()
+      WHERE lower(email) = $2
+        AND account_id IS NULL
+      `,
+      [accountId, email]
+    );
+    const token = await createSession(client, accountId);
+    res.setHeader("Set-Cookie", sessionCookie(token));
+    return res.status(201).json({ ok: true, user: { id: accountId, email } });
+  }
+
+  if (action === "login") {
+    const { rows } = await client.query(`SELECT id, email, password_hash FROM user_accounts WHERE email = $1 LIMIT 1`, [email]);
+    const account = rows[0];
+    if (!account || !verifyPassword(password, account.password_hash)) {
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+    const token = await createSession(client, account.id);
+    res.setHeader("Set-Cookie", sessionCookie(token));
+    return res.status(200).json({ ok: true, user: { id: account.id, email: account.email } });
+  }
+
+  return res.status(400).json({ error: "Unknown auth action" });
 }
 
 function inferCarrier(row) {
@@ -441,8 +555,10 @@ module.exports = async (req, res) => {
   if (!process.env.DATABASE_URL) {
     return res.status(500).send(errorPage(req, "Setup Needed", "DATABASE_URL is not configured.", 500).html);
   }
-  const token = String(req.method === "POST" ? parseBody(req).token || "" : req.query.token || "");
-  if (!token) {
+  const body = req.method === "POST" ? parseBody(req) : {};
+  const isAuthRequest = !!req.query.auth || (req.method === "POST" && wantsJson(req) && body.action);
+  const token = String(req.method === "POST" ? body.token || "" : req.query.token || "");
+  if (!token && !isAuthRequest) {
     const err = errorPage(req, "Missing Token", "This management link is incomplete.");
     return res.status(err.status).send(err.html);
   }
@@ -451,6 +567,11 @@ module.exports = async (req, res) => {
   try {
     client = await getPool().connect();
     await ensureManageColumns(client);
+
+    if (isAuthRequest) {
+      return await handleAuth(req, res, client);
+    }
+
     const sub = await loadSubscription(client, token);
     if (!sub) {
       const err = errorPage(req, "Subscription Not Found", "This management link does not match a subscription.", 404);

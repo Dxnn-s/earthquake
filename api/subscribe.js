@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { getPool } = require("../lib/db");
 const { actionEmailHtml, sendMail } = require("../lib/mailer");
+const { ensureAuthSchema, getSessionUser } = require("../lib/auth");
 
 const CARRIER_GATEWAYS = {
   att: "txt.att.net",
@@ -74,6 +75,7 @@ async function enforceRateLimit(client, { kind, identifier, maxAttempts, windowS
 }
 
 async function ensureSubscriptionSchema(client) {
+  await ensureAuthSchema(client);
   await client.query(`
     CREATE TABLE IF NOT EXISTS alert_subscriptions (
       id UUID PRIMARY KEY,
@@ -103,6 +105,7 @@ async function ensureSubscriptionSchema(client) {
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES user_accounts(id) ON DELETE SET NULL`);
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
@@ -226,6 +229,7 @@ module.exports = async (req, res) => {
   try {
     client = await getPool().connect();
     await ensureSubscriptionSchema(client);
+    const sessionUser = await getSessionUser(client, req);
     await enforceRateLimit(client, {
       kind: "ip",
       identifier: clientIp(req),
@@ -252,11 +256,11 @@ module.exports = async (req, res) => {
       `
       INSERT INTO alert_subscriptions (
         id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-        email_enabled, sms_enabled, delivery_mode, confirm_token, manage_token, unsubscribe_token, confirmed_at
+        email_enabled, sms_enabled, delivery_mode, confirm_token, manage_token, unsubscribe_token, confirmed_at, account_id
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
       `,
-      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, deliveryMode, confirmToken, manageToken, unsubscribeToken, confirmedAt]
+      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, deliveryMode, confirmToken, manageToken, unsubscribeToken, confirmedAt, sessionUser?.id || null]
     );
   } catch (err) {
     console.error("Subscribe error:", err);
