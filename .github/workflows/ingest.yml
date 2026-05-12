@@ -5,9 +5,19 @@ on:
     - cron: "*/5 * * * *"  # every 5 minutes (GitHub Actions minimum granularity)
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: usgs-ingest
+  cancel-in-progress: true
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,12 +43,19 @@ jobs:
               sql = fh.read()
 
           try:
-              conn = psycopg2.connect(database_url)
+              conn = psycopg2.connect(database_url, connect_timeout=15)
               conn.autocommit = False
               with conn.cursor() as cur:
                   cur.execute(sql)
+                  cur.execute("""
+                      SELECT
+                        to_regclass('public.worker_runs') IS NOT NULL,
+                        to_regclass('public.alert_delivery_logs') IS NOT NULL
+                  """)
+                  worker_runs_ok, delivery_logs_ok = cur.fetchone()
               conn.commit()
               conn.close()
+              print(f"Schema ready: worker_runs={worker_runs_ok}, alert_delivery_logs={delivery_logs_ok}")
           except Exception as exc:
               print(f"Schema apply failed: {exc}", file=sys.stderr)
               raise
@@ -62,3 +79,54 @@ jobs:
           TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
           TWILIO_TO_NUMBERS: ${{ secrets.TWILIO_TO_NUMBERS }}
         run: python -c "from worker.main import ingest_once, check_db_storage; ingest_once(); check_db_storage()"
+      - name: Summarize worker status
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import psycopg2
+
+          database_url = os.environ.get("DATABASE_URL")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not database_url or not summary_path:
+              sys.exit(0)
+
+          try:
+              conn = psycopg2.connect(database_url, connect_timeout=15)
+              with conn.cursor() as cur:
+                  cur.execute("""
+                      SELECT status, finished_at, fetched_count, raw_inserted_count,
+                             normalized_inserted_count, skipped_count, latest_event_time,
+                             latest_last_updated, error_message
+                      FROM worker_runs
+                      ORDER BY finished_at DESC
+                      LIMIT 1
+                  """)
+                  row = cur.fetchone()
+              conn.close()
+          except Exception as exc:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("## Worker status\n\n")
+                  fh.write(f"Could not read worker status: `{exc}`\n")
+              sys.exit(0)
+
+          with open(summary_path, "a", encoding="utf-8") as fh:
+              fh.write("## Worker status\n\n")
+              if not row:
+                  fh.write("No worker run has been recorded yet.\n")
+              else:
+                  status, finished_at, fetched, raw_inserted, normalized_inserted, skipped, latest_event, latest_updated, error = row
+                  fh.write(f"- Status: `{status}`\n")
+                  fh.write(f"- Finished: `{finished_at}`\n")
+                  fh.write(f"- Fetched: `{fetched}`\n")
+                  fh.write(f"- Raw inserted: `{raw_inserted}`\n")
+                  fh.write(f"- Normalized inserted: `{normalized_inserted}`\n")
+                  fh.write(f"- Skipped: `{skipped}`\n")
+                  fh.write(f"- Latest event: `{latest_event}`\n")
+                  fh.write(f"- Latest last_updated: `{latest_updated}`\n")
+                  if error:
+                      fh.write(f"- Error: `{str(error)[:300]}`\n")
+          PY

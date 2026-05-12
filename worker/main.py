@@ -936,7 +936,8 @@ def ingest_once() -> None:
             })
         print(
             f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
-            f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} skipped={skipped}"
+            f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} "
+            f"skipped={skipped} latest_event={latest_event_time} latest_last_updated={latest_last_updated}"
         )
     except Exception as exc:
         try:
