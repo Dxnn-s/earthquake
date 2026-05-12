@@ -2293,7 +2293,15 @@
       maxZoom: 18,
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(state.map);
-    state.mapLayer = L.layerGroup().addTo(state.map);
+    state.mapLayer = typeof L.markerClusterGroup === 'function'
+      ? L.markerClusterGroup({
+          chunkedLoading: true,
+          disableClusteringAtZoom: 7,
+          maxClusterRadius: 44,
+          spiderfyOnMaxZoom: true,
+          showCoverageOnHover: false,
+        }).addTo(state.map)
+      : L.layerGroup().addTo(state.map);
     return state.map;
   }
 
