@@ -97,6 +97,23 @@ CREATE TABLE IF NOT EXISTS alert_subscriptions (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (email IS NOT NULL OR phone_e164 IS NOT NULL OR sms_gateway IS NOT NULL)
 );
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS phone_e164 TEXT;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS sms_gateway TEXT;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS min_mag NUMERIC NOT NULL DEFAULT 5.5;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS radius_km NUMERIC;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS email_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS sms_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS confirm_token TEXT;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS manage_token TEXT UNIQUE;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS unsubscribe_token TEXT;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS unsubscribed_at TIMESTAMPTZ;
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
     WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND paused_at IS NULL;
@@ -148,6 +165,9 @@ CREATE TABLE IF NOT EXISTS worker_runs (
     latest_last_updated TIMESTAMPTZ,
     error_message TEXT
 );
+ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_event_time TIMESTAMPTZ;
+ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_last_updated TIMESTAMPTZ;
+ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS error_message TEXT;
 CREATE INDEX IF NOT EXISTS idx_worker_runs_finished
     ON worker_runs (finished_at DESC);
 

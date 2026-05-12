@@ -1,6 +1,6 @@
 const crypto = require("crypto");
-const { getPool } = require("./db");
-const { actionEmailHtml, sendMail } = require("./mailer");
+const { getPool } = require("../lib/db");
+const { actionEmailHtml, sendMail } = require("../lib/mailer");
 
 const CARRIER_GATEWAYS = {
   att: "txt.att.net",

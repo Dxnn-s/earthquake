@@ -1,5 +1,5 @@
-const { getPool } = require("./db");
-const { statusPage } = require("./page");
+const { getPool } = require("../lib/db");
+const { statusPage } = require("../lib/page");
 
 function baseUrl(req) {
   return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;

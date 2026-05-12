@@ -1,7 +1,7 @@
 // Vercel serverless API health check endpoint
 // Tests database connectivity without exposing sensitive data
 
-const { getPool } = require("./db");
+const { getPool } = require("../lib/db");
 
 module.exports = async (req, res) => {
   const health = {

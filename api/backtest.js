@@ -1,5 +1,5 @@
-const { getPool } = require("./db");
-const { requireRunnableModel } = require("./model-registry");
+const { getPool } = require("../lib/db");
+const { requireRunnableModel } = require("../lib/model-registry");
 
 const THRESHOLDS = [5, 6];
 

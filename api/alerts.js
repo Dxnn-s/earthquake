@@ -1,7 +1,7 @@
 // Vercel serverless API to read fired alerts from Supabase/Postgres.
 // Requires env var DATABASE_URL (pooled, sslmode=require recommended).
 
-const { getPool } = require("./db");
+const { getPool } = require("../lib/db");
 
 function parseNumber(val) {
   if (val === undefined) return undefined;

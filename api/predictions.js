@@ -1,5 +1,5 @@
-const { getPool } = require("./db");
-const { requireRunnableModel } = require("./model-registry");
+const { getPool } = require("../lib/db");
+const { listModels, requireRunnableModel } = require("../lib/model-registry");
 
 const MAG_THRESHOLDS = [3, 5, 6];
 
@@ -148,6 +148,9 @@ function buildPrediction(rows, { model, region, horizonHours, minMag, lookbackDa
 
 module.exports = async (req, res) => {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (req.query.models === "1" || req.query.models === "true") {
+    return res.status(200).json({ models: listModels() });
+  }
   if (!process.env.DATABASE_URL) return res.status(500).json({ error: "DATABASE_URL not configured" });
 
   const horizonHours = clamp(parseNumber(req.query.horizon_hours, 24), 1, 168);

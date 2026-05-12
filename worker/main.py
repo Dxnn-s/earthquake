@@ -823,6 +823,9 @@ def ensure_worker_runs_table(conn) -> None:
             )
             """
         )
+        cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_event_time TIMESTAMPTZ")
+        cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_last_updated TIMESTAMPTZ")
+        cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS error_message TEXT")
     conn.commit()
 
 

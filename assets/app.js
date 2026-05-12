@@ -1223,7 +1223,7 @@
   function initAnalysis() {
     if (!analysisEls.run) return;
     syncAnalysisRegions();
-    fetch('/api/models', { cache: 'no-store' })
+    fetch('/api/predictions?models=1', { cache: 'no-store' })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (!data?.models || !analysisEls.model) return;

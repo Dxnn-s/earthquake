@@ -1,4 +1,4 @@
-const { getPool } = require("./db");
+const { getPool } = require("../lib/db");
 
 function parseLimit(value) {
   const n = Number(value);

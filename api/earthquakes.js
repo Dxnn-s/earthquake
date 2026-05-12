@@ -1,7 +1,7 @@
 // Vercel serverless API for V1 queries against Supabase Postgres/PostGIS.
 // Requires env var DATABASE_URL (use the pooled connection string; set sslmode=require).
 
-const { getPool } = require("./db");
+const { getPool } = require("../lib/db");
 
 function parseNumber(val) {
   if (val === undefined) return undefined;

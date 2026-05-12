@@ -1,4 +1,4 @@
-const { getPool } = require("./db");
+const { getPool } = require("../lib/db");
 
 function hoursAgoSql(hours) {
   return `${Number(hours) || 24} hours`;
