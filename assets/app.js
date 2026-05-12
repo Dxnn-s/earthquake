@@ -241,6 +241,11 @@
     logout: document.getElementById('accountLogout'),
     refresh: document.getElementById('accountRefresh'),
     rules: document.getElementById('accountRules'),
+    activeRules: document.getElementById('accountActiveRules'),
+    pausedRules: document.getElementById('accountPausedRules'),
+    failedSends: document.getElementById('accountFailedSends'),
+    lastDelivery: document.getElementById('accountLastDelivery'),
+    deliveryLogs: document.getElementById('accountDeliveryLogs'),
   };
   
   const customEls = { container: document.getElementById('quickCustomBuilder') };
@@ -1441,6 +1446,86 @@
     accountEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
+  function setAccountMetric(el, value) {
+    if (el) el.textContent = value == null || value === '' ? '-' : String(value);
+  }
+
+  function renderAccountMetrics(subs, logs, user) {
+    if (!user) {
+      setAccountMetric(accountEls.activeRules, '-');
+      setAccountMetric(accountEls.pausedRules, '-');
+      setAccountMetric(accountEls.failedSends, '-');
+      setAccountMetric(accountEls.lastDelivery, '-');
+      return;
+    }
+    const active = subs.filter(sub => !sub.paused_at && sub.confirmed_at).length;
+    const paused = subs.filter(sub => !!sub.paused_at).length;
+    const failed = logs.filter(log => String(log.status || '').toLowerCase() === 'failed').length;
+    const latest = logs[0]?.created_at ? formatDateTime(logs[0].created_at) : 'None yet';
+    setAccountMetric(accountEls.activeRules, active);
+    setAccountMetric(accountEls.pausedRules, paused);
+    setAccountMetric(accountEls.failedSends, failed);
+    setAccountMetric(accountEls.lastDelivery, latest);
+  }
+
+  async function sendAccountTest(subscriptionId, button) {
+    if (!subscriptionId) return;
+    const original = button?.textContent;
+    try {
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Sending...';
+      }
+      setAccountStatus('Sending test alert...');
+      const res = await fetch('/api/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'test_subscription', subscription_id: subscriptionId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      setAccountStatus(data.message || 'Test alert sent.');
+      await loadAccount();
+    } catch (err) {
+      setAccountStatus(`Test alert failed: ${err.message}`, true);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = original || 'Send Test';
+      }
+    }
+  }
+
+  function renderAccountDeliveries(logs, user) {
+    if (!accountEls.deliveryLogs) return;
+    accountEls.deliveryLogs.innerHTML = '';
+    if (!user) {
+      accountEls.deliveryLogs.innerHTML = '<p class="muted">Log in to view delivery attempts.</p>';
+      return;
+    }
+    if (!logs.length) {
+      accountEls.deliveryLogs.innerHTML = '<p class="muted">No delivery attempts yet. Send a test alert from one of your rules to verify setup.</p>';
+      return;
+    }
+    logs.slice(0, 10).forEach(log => {
+      const item = document.createElement('div');
+      const status = String(log.status || 'unknown').toLowerCase();
+      item.className = 'account-delivery';
+      item.innerHTML = `
+        <div>
+          <strong>${escapeHtml(log.event_label || 'Alert delivery')}</strong>
+          <span>${escapeHtml(log.channel || 'channel')} / ${escapeHtml(log.recipient_hint || 'recipient hidden')}</span>
+          ${log.error_message ? `<small>${escapeHtml(log.error_message)}</small>` : ''}
+        </div>
+        <div class="account-delivery-meta">
+          <span class="delivery-status ${escapeHtml(status)}">${escapeHtml(status)}</span>
+          <small>${escapeHtml(formatDateTime(log.created_at))}</small>
+        </div>
+      `;
+      accountEls.deliveryLogs.appendChild(item);
+    });
+  }
+
   function renderAccount(data) {
     if (!accountEls.rules) return;
     const user = data?.user;
@@ -1452,10 +1537,15 @@
     accountEls.rules.innerHTML = '';
     if (!user) {
       accountEls.rules.innerHTML = '<p class="muted">Log in to view account-linked subscriptions.</p>';
+      renderAccountMetrics([], [], user);
+      renderAccountDeliveries([], user);
       setAccountStatus('Not signed in.');
       return;
     }
     const subs = Array.isArray(data.subscriptions) ? data.subscriptions : [];
+    const logs = Array.isArray(data.delivery_logs) ? data.delivery_logs : [];
+    renderAccountMetrics(subs, logs, user);
+    renderAccountDeliveries(logs, user);
     setAccountStatus(`Signed in. ${subs.length} linked alert rule(s).`);
     if (!subs.length) {
       accountEls.rules.innerHTML = '<p class="muted">No alert rules are linked yet. New subscriptions created while signed in will appear here.</p>';
@@ -1469,11 +1559,19 @@
         : 'worldwide';
       const stateText = sub.paused_at ? 'Paused' : (sub.confirmed_at ? 'Active' : 'Pending confirmation');
       div.innerHTML = `
-        <strong>M${Number(sub.min_mag || 0).toFixed(1)}+ ${escapeHtml(scope)}</strong>
-        <span>${escapeHtml(stateText)} / ${escapeHtml(sub.delivery_mode || 'instant')}</span>
-        ${sub.manage_url ? `<span><a class="api-link" href="${escapeHtml(sub.manage_url)}">Manage rule</a></span>` : ''}
+        <div>
+          <strong>M${Number(sub.min_mag || 0).toFixed(1)}+ ${escapeHtml(scope)}</strong>
+          <span>${escapeHtml(stateText)} / ${escapeHtml(sub.delivery_mode || 'instant')}</span>
+        </div>
+        <div class="account-rule-actions">
+          <button class="btn-ghost account-test-btn" type="button" data-subscription-id="${escapeHtml(sub.id)}">Send Test</button>
+          ${sub.manage_url ? `<a class="api-link" href="${escapeHtml(sub.manage_url)}">Manage</a>` : ''}
+        </div>
       `;
       accountEls.rules.appendChild(div);
+    });
+    accountEls.rules.querySelectorAll('.account-test-btn').forEach(button => {
+      button.addEventListener('click', () => sendAccountTest(button.dataset.subscriptionId, button));
     });
   }
 

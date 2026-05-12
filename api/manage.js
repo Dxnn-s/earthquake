@@ -498,6 +498,20 @@ function publicSubscription(row) {
   };
 }
 
+function publicDeliveryLog(row) {
+  return {
+    id: row.id,
+    subscription_id: row.subscription_id,
+    v1_id: row.v1_id,
+    event_label: row.event_label,
+    channel: row.channel,
+    status: row.status,
+    recipient_hint: row.recipient_hint,
+    error_message: row.error_message,
+    created_at: row.created_at,
+  };
+}
+
 async function handleAuth(req, res, client) {
   await ensureManageColumns(client);
   const body = req.method === "POST" ? parseBody(req) : {};
@@ -518,7 +532,27 @@ async function handleAuth(req, res, client) {
       `,
       [user.id]
     );
-    return res.status(200).json({ user: { id: user.id, email: user.email }, subscriptions: rows.map(publicSubscription) });
+    const subscriptionIds = rows.map(row => row.id);
+    let logs = [];
+    if (subscriptionIds.length) {
+      const logResult = await client.query(
+        `
+        SELECT id, subscription_id, v1_id, event_label, channel, status,
+               recipient_hint, error_message, created_at
+        FROM alert_delivery_logs
+        WHERE subscription_id = ANY($1::uuid[])
+        ORDER BY created_at DESC
+        LIMIT 20
+        `,
+        [subscriptionIds]
+      );
+      logs = logResult.rows.map(publicDeliveryLog);
+    }
+    return res.status(200).json({
+      user: { id: user.id, email: user.email },
+      subscriptions: rows.map(publicSubscription),
+      delivery_logs: logs,
+    });
   }
 
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -527,6 +561,29 @@ async function handleAuth(req, res, client) {
     await destroySession(client, req);
     res.setHeader("Set-Cookie", clearSessionCookie());
     return res.status(200).json({ ok: true });
+  }
+
+  if (action === "test_subscription") {
+    const user = await getSessionUser(client, req);
+    if (!user) return res.status(401).json({ error: "Sign in to send a test alert" });
+    const subscriptionId = String(body.subscription_id || "");
+    if (!subscriptionId) return res.status(400).json({ error: "Missing subscription id" });
+    const { rows } = await client.query(
+      `
+      SELECT *
+      FROM alert_subscriptions
+      WHERE id = $1
+        AND account_id = $2
+        AND unsubscribed_at IS NULL
+      LIMIT 1
+      `,
+      [subscriptionId, user.id]
+    );
+    const sub = rows[0];
+    if (!sub) return res.status(404).json({ error: "Subscription not found" });
+    sub.carrier = inferCarrier(sub);
+    const result = await sendTestAlert(req, client, sub);
+    return res.status(result.ok ? 200 : 400).json(result);
   }
 
   const email = String(body.email || "").trim().toLowerCase();

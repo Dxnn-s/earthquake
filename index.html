@@ -777,6 +777,24 @@
           <button id="accountRefresh" class="btn-ghost" type="button">Refresh</button>
         </div>
         <div id="accountStatus" class="analysis-status muted">Checking account...</div>
+        <div class="account-metrics" aria-label="Alert center summary">
+          <div>
+            <span>Active Rules</span>
+            <strong id="accountActiveRules">-</strong>
+          </div>
+          <div>
+            <span>Paused</span>
+            <strong id="accountPausedRules">-</strong>
+          </div>
+          <div>
+            <span>Failed Sends</span>
+            <strong id="accountFailedSends">-</strong>
+          </div>
+          <div>
+            <span>Last Delivery</span>
+            <strong id="accountLastDelivery">-</strong>
+          </div>
+        </div>
         <div class="account-layout">
           <form id="accountForm" class="account-card">
             <h4 id="accountFormTitle">Sign in or create account</h4>
@@ -799,6 +817,17 @@
             <div id="accountRules" class="account-rules">
               <p class="muted">Log in to view account-linked subscriptions.</p>
             </div>
+          </div>
+        </div>
+        <div class="account-deliveries">
+          <div class="account-section-head">
+            <div>
+              <h4>Recent Delivery Attempts</h4>
+              <p class="muted">Email, SMS gateway, Twilio, digest, and test-alert attempts tied to your rules.</p>
+            </div>
+          </div>
+          <div id="accountDeliveryLogs" class="account-delivery-list">
+            <p class="muted">Log in to view delivery attempts.</p>
           </div>
         </div>
       </section>

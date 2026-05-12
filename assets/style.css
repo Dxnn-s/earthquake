@@ -2025,6 +2025,43 @@ body::before {
   margin-top: 12px;
 }
 
+.account-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.account-metrics > div {
+  min-height: 82px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px;
+  box-shadow: var(--tight-shadow);
+}
+
+.account-metrics span,
+.account-delivery span,
+.account-delivery small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-metrics span {
+  display: block;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.account-metrics strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 20px;
+  color: var(--text);
+}
+
 .account-card {
   display: grid;
   gap: 12px;
@@ -2059,6 +2096,10 @@ body::before {
 }
 
 .account-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px;
@@ -2074,6 +2115,73 @@ body::before {
   margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.account-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.account-rule-actions .btn-ghost {
+  min-height: 36px;
+  padding: 8px 12px;
+}
+
+.account-deliveries {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px;
+  box-shadow: var(--tight-shadow);
+}
+
+.account-section-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.account-section-head h4,
+.account-section-head p {
+  margin: 0;
+}
+
+.account-delivery-list {
+  display: grid;
+  gap: 8px;
+}
+
+.account-delivery {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  padding: 10px;
+}
+
+.account-delivery strong,
+.account-delivery span,
+.account-delivery small {
+  display: block;
+}
+
+.account-delivery small {
+  margin-top: 4px;
+}
+
+.account-delivery-meta {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  min-width: 120px;
 }
 
 .delivery-log-wrap {
@@ -2169,6 +2277,7 @@ body::before {
   .backtest-window,
   .regional-risk-grid,
   .developer-status-grid,
+  .account-metrics,
   .account-layout,
   .map-controls,
   .map-window-control,
@@ -2189,6 +2298,18 @@ body::before {
 
   .subscription-actions .test-btn {
     width: 100%;
+  }
+
+  .account-delivery,
+  .account-rule {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .account-delivery-meta,
+  .account-rule-actions {
+    justify-items: start;
+    justify-content: flex-start;
   }
 
   .summary-strip {
