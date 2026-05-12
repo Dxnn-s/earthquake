@@ -129,31 +129,6 @@ function buildPrediction(rows, { region, horizonHours, minMag, lookbackDays }) {
   };
 }
 
-async function recordPredictionRun(client, prediction) {
-  const { rows } = await client.query("SELECT to_regclass('prediction_runs') AS table_name");
-  if (!rows[0]?.table_name) return;
-  await client.query(
-    `
-    INSERT INTO prediction_runs (
-      model_id, model_version, region, horizon_hours, min_mag, lookback_days,
-      input_summary, prediction, generated_at
-    )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-    `,
-    [
-      prediction.model_id,
-      prediction.model_version,
-      prediction.region,
-      prediction.horizon_hours,
-      prediction.min_magnitude,
-      prediction.lookback_days,
-      prediction.data_window,
-      prediction,
-      prediction.generated_at,
-    ]
-  );
-}
-
 module.exports = async (req, res) => {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   if (!process.env.DATABASE_URL) return res.status(500).json({ error: "DATABASE_URL not configured" });
@@ -173,15 +148,12 @@ module.exports = async (req, res) => {
              place, canonical_src_event_id, last_updated
       FROM earthquake_clusters_v1
       WHERE time_utc >= $1
-      ORDER BY time_utc ASC
+      ORDER BY time_utc DESC
       LIMIT 10000
       `,
       [start.toISOString()]
     );
     const prediction = buildPrediction(rows, { region, horizonHours, minMag, lookbackDays });
-    await recordPredictionRun(client, prediction).catch(err => {
-      console.warn("Prediction run storage skipped:", err.message);
-    });
     return res.status(200).json(prediction);
   } catch (err) {
     console.error("Predictions query error:", err);

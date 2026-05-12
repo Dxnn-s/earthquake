@@ -968,6 +968,15 @@
     return Number.isFinite(n) ? `${Math.round(n * 100)}%` : '-';
   }
 
+  function probabilityAtLeastOne(lambda) {
+    return 1 - Math.exp(-Math.max(0, lambda));
+  }
+
+  function roundMetric(value, digits = 2) {
+    const factor = 10 ** digits;
+    return Math.round(Number(value || 0) * factor) / factor;
+  }
+
   function setAnalysisStatus(message, isError = false) {
     if (!analysisEls.status) return;
     analysisEls.status.textContent = message || '';
@@ -1000,6 +1009,54 @@
     setAnalysisStatus(`${data.model_id} generated ${relativeAge(new Date(data.generated_at))}. ${data.caveat || ''}`);
   }
 
+  function buildLocalPrediction() {
+    const horizonHours = Math.min(168, Math.max(1, Number(analysisEls.horizon?.value || 24)));
+    const lookbackDays = Math.min(365, Math.max(2, Number(analysisEls.lookback?.value || 30)));
+    const minMag = Math.min(10, Math.max(0, Number(analysisEls.minMag?.value || 2.5)));
+    const region = analysisEls.region?.value || 'All';
+    const now = new Date();
+    const baselineStart = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
+    const recentStart = new Date(now.getTime() - horizonHours * 60 * 60 * 1000);
+    const rows = (state.data || [])
+      .filter(row => row.time && !Number.isNaN(row.time.getTime()))
+      .filter(row => Number(row.mag) >= minMag)
+      .filter(row => region === 'All' || row.region === region)
+      .filter(row => row.time >= baselineStart);
+    const recentRows = rows.filter(row => row.time >= recentStart);
+    const baselineHours = lookbackDays * 24;
+    const baselineRatePerHour = rows.length / Math.max(1, baselineHours);
+    const recentRatePerHour = recentRows.length / Math.max(1, horizonHours);
+    const expectedEvents = baselineRatePerHour * horizonHours;
+    const anomalyRatio = baselineRatePerHour > 0 ? recentRatePerHour / baselineRatePerHour : (recentRows.length ? 3 : 1);
+    const probFor = (threshold) => {
+      const thresholdEvents = rows.filter(row => Number(row.mag) >= threshold).length;
+      return roundMetric(probabilityAtLeastOne((thresholdEvents / Math.max(1, baselineHours)) * horizonHours), 3);
+    };
+    const strongest = recentRows.reduce((best, row) => Number(row.mag) > Number(best?.mag ?? -Infinity) ? row : best, null);
+    const riskScore = Math.round(Math.min(100, Math.max(0,
+      12 + Math.max(0, anomalyRatio - 1) * 16 + Math.min(25, expectedEvents * 2) + probFor(5) * 25
+    )));
+    return {
+      model_id: 'baseline_rate_poisson_v1_local_fallback',
+      generated_at: now.toISOString(),
+      predictions: {
+        expected_events: roundMetric(expectedEvents, 2),
+        prob_m3_plus: probFor(3),
+        prob_m5_plus: probFor(5),
+        prob_m6_plus: probFor(6),
+        risk_score: riskScore,
+        anomaly_ratio: roundMetric(anomalyRatio, 2),
+      },
+      explanation: [
+        `${rows.length} locally loaded events matched M${minMag.toFixed(1)}+ over the selected lookback.`,
+        `Recent rate is ${roundMetric(anomalyRatio, 2)}x the local baseline rate.`,
+        strongest ? `Strongest recent local event was M${Number(strongest.mag).toFixed(1)} near ${strongest.place || 'an unknown location'}.` : 'No recent matching event was available locally.',
+        'Local fallback is using the currently loaded dashboard data because /api/predictions was unavailable.',
+      ],
+      caveat: 'Fallback forecast uses loaded dashboard data only and may have a shorter history than the database model.',
+    };
+  }
+
   async function runAnalysisForecast() {
     if (!analysisEls.run) return;
     const params = new URLSearchParams({
@@ -1016,7 +1073,12 @@
       if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
       renderPrediction(data);
     } catch (err) {
-      setAnalysisStatus(`Forecast failed: ${err.message}`, true);
+      if (state.data?.length) {
+        renderPrediction(buildLocalPrediction());
+        setAnalysisStatus(`Using local fallback forecast because API failed: ${err.message}`, false);
+      } else {
+        setAnalysisStatus(`Forecast failed: ${err.message}`, true);
+      }
     } finally {
       analysisEls.run.disabled = false;
     }
