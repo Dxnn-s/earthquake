@@ -8,8 +8,7 @@
   function activateTab(name) {
     const button = document.querySelector(`.tab-btn[data-tab="${name}"]`);
     if (button) button.click();
-    const tabs = document.querySelector('.dashboard-tabs');
-    if (tabs) tabs.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   if (enterDashboard) enterDashboard.addEventListener('click', () => activateTab('overview'));
@@ -39,6 +38,82 @@
   }
 
   const THREE = window.THREE;
+
+  function createEarthTexture() {
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size / 2;
+    const ctx = canvas.getContext('2d');
+    const ocean = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    ocean.addColorStop(0, '#071820');
+    ocean.addColorStop(0.5, '#0b2a30');
+    ocean.addColorStop(1, '#061015');
+    ctx.fillStyle = ocean;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.12)';
+    ctx.lineWidth = 1;
+    for (let lon = -180; lon <= 180; lon += 30) {
+      const x = ((lon + 180) / 360) * canvas.width;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
+    }
+    for (let lat = -60; lat <= 60; lat += 30) {
+      const y = ((90 - lat) / 180) * canvas.height;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+
+    const continents = [
+      [[-168, 70], [-130, 72], [-96, 60], [-72, 45], [-82, 26], [-104, 18], [-123, 31], [-145, 52]],
+      [[-84, 12], [-66, 8], [-54, -10], [-58, -28], [-70, -55], [-80, -38], [-76, -15]],
+      [[-18, 35], [8, 70], [44, 58], [76, 54], [120, 48], [150, 30], [120, 8], [76, 18], [40, 6], [18, -34], [-8, -30], [-16, 4]],
+      [[112, -10], [154, -18], [146, -40], [118, -44], [108, -24]],
+      [[-52, 76], [-22, 72], [-34, 60], [-58, 62]],
+      [[-180, -62], [180, -62], [180, -84], [-180, -84]],
+    ];
+
+    function project(point) {
+      return [
+        ((point[0] + 180) / 360) * canvas.width,
+        ((90 - point[1]) / 180) * canvas.height,
+      ];
+    }
+
+    continents.forEach(poly => {
+      ctx.beginPath();
+      poly.forEach((point, index) => {
+        const [x, y] = project(point);
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(244, 247, 251, 0.36)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    for (let i = 0; i < 900; i += 1) {
+      const x = Math.random() * canvas.width;
+      const y = Math.random() * canvas.height;
+      const a = Math.random() * 0.05;
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      ctx.fillRect(x, y, 1.2, 1.2);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    return texture;
+  }
+
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   camera.position.set(0, 0, 6.2);
@@ -55,14 +130,33 @@
 
   const globe = new THREE.Mesh(
     new THREE.SphereGeometry(1.7, 72, 72),
-    new THREE.MeshBasicMaterial({
-      color: 0x0b1519,
+    new THREE.MeshPhongMaterial({
+      map: createEarthTexture(),
+      color: 0xffffff,
+      emissive: 0x082a2a,
+      emissiveIntensity: 0.18,
+      shininess: 24,
       transparent: true,
-      opacity: 0.72,
-      wireframe: true,
+      opacity: 0.94,
     })
   );
   group.add(globe);
+
+  const wire = new THREE.Mesh(
+    new THREE.SphereGeometry(1.705, 36, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0x99f6e4,
+      transparent: true,
+      opacity: 0.12,
+      wireframe: true,
+    })
+  );
+  group.add(wire);
+
+  scene.add(new THREE.AmbientLight(0x7dd3fc, 0.9));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+  keyLight.position.set(3, 2, 5);
+  scene.add(keyLight);
 
   const halo = new THREE.Mesh(
     new THREE.SphereGeometry(1.86, 72, 72),

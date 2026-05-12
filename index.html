@@ -122,6 +122,17 @@
       </div>
     </header>
 
+    <nav class="dashboard-tabs" aria-label="Dashboard sections">
+      <button class="tab-btn active" type="button" data-tab="home">Home</button>
+      <button class="tab-btn" type="button" data-tab="overview">Overview</button>
+      <button class="tab-btn" type="button" data-tab="map">Map</button>
+      <button class="tab-btn" type="button" data-tab="analysis">Analysis</button>
+      <button class="tab-btn" type="button" data-tab="alerts">Alerts</button>
+      <button class="tab-btn" type="button" data-tab="query">Query Builder</button>
+      <button class="tab-btn" type="button" data-tab="developer">Developer</button>
+    </nav>
+
+    <section id="tab-home" class="tab-panel active" data-panel="home">
     <section class="visual-home" aria-labelledby="visualHomeTitle">
       <div class="visual-home-copy">
         <p class="visual-kicker">Live seismic intelligence</p>
@@ -158,17 +169,9 @@
         </div>
       </div>
     </section>
+    </section>
 
-    <nav class="dashboard-tabs" aria-label="Dashboard sections">
-      <button class="tab-btn active" type="button" data-tab="overview">Overview</button>
-      <button class="tab-btn" type="button" data-tab="map">Map</button>
-      <button class="tab-btn" type="button" data-tab="analysis">Analysis</button>
-      <button class="tab-btn" type="button" data-tab="alerts">Alerts</button>
-      <button class="tab-btn" type="button" data-tab="query">Query Builder</button>
-      <button class="tab-btn" type="button" data-tab="developer">Developer</button>
-    </nav>
-
-    <section id="tab-overview" class="tab-panel active" data-panel="overview">
+    <section id="tab-overview" class="tab-panel" data-panel="overview">
     <section class="controls">
       <div class="control">
         <label for="minMag">Minimum Magnitude</label>
