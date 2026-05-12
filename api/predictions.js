@@ -89,6 +89,23 @@ function buildPrediction(rows, { model, region, horizonHours, minMag, lookbackDa
   }
   explanations.push("This is a statistical activity forecast, not an exact earthquake prediction.");
 
+  if (model.model_id === "aftershock_omori_v1") {
+    const mainshocks = events
+      .filter(row => row.mag >= 5 && row.time >= baselineStart)
+      .map(row => {
+        const ageHours = Math.max(0.25, (now - row.time) / 36e5);
+        return { row, influence: ((row.mag - 4.5) ** 1.35) / (ageHours + 1) };
+      })
+      .sort((a, b) => b.influence - a.influence);
+    const aftershockIndex = mainshocks.reduce((sum, item) => sum + item.influence, 0);
+    const probability = poissonAtLeastOne(aftershockIndex * (horizonHours / 24) * 0.18);
+    magnitudeProbabilities.prob_aftershock_sequence = round(probability, 3);
+    explanations.push(`${mainshocks.length} recent M5+ mainshock candidates were included in the aftershock decay score.`);
+    if (mainshocks[0]) {
+      explanations.push(`Highest aftershock influence comes from M${mainshocks[0].row.mag.toFixed(1)} near ${mainshocks[0].row.place || "an unknown location"}.`);
+    }
+  }
+
   return {
     model_id: model.model_id,
     model_family: model.model_family,

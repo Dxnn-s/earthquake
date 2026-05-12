@@ -1017,11 +1017,13 @@
     if (analysisEls.m5) analysisEls.m5.textContent = pct(p.prob_m5_plus);
     if (analysisEls.anomaly) analysisEls.anomaly.textContent = Number.isFinite(Number(p.anomaly_ratio)) ? `${p.anomaly_ratio}x` : '-';
     if (analysisEls.bands) {
-      analysisEls.bands.innerHTML = [
+      const bands = [
         ['M3+', p.prob_m3_plus],
         ['M5+', p.prob_m5_plus],
         ['M6+', p.prob_m6_plus],
-      ].map(([label, value]) => `
+      ];
+      if (p.prob_aftershock_sequence != null) bands.push(['Aftershock sequence', p.prob_aftershock_sequence]);
+      analysisEls.bands.innerHTML = bands.map(([label, value]) => `
         <div class="analysis-band">
           <span>${escapeHtml(label)}</span>
           <strong>${escapeHtml(pct(value))}</strong>

@@ -10,10 +10,10 @@ const MODELS = {
   aftershock_omori_v1: {
     model_id: "aftershock_omori_v1",
     model_family: "aftershock_forecast",
-    model_version: "planned",
+    model_version: "1.0.0",
     label: "Aftershock model",
-    status: "planned",
-    description: "Future Omori-style aftershock decay model for recent M5+ events.",
+    status: "active",
+    description: "Simple Omori-style decay score based on recent M5+ mainshock candidates.",
   },
   professor_gu_equation_v1: {
     model_id: "professor_gu_equation_v1",
