@@ -109,6 +109,43 @@ function maskRecipient(value) {
   return `${raw.slice(0, 3)}***${raw.slice(-2)}`;
 }
 
+function clientIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return forwarded || req.socket?.remoteAddress || "unknown";
+}
+
+function hashIdentifier(kind, value) {
+  return crypto.createHash("sha256").update(`${kind}:${value}`).digest("hex");
+}
+
+async function enforceRateLimit(client, { kind, identifier, maxAttempts, windowSeconds }) {
+  if (!identifier) return;
+  const identifierHash = hashIdentifier(kind, identifier);
+  const { rows } = await client.query(
+    `
+    SELECT COUNT(*)::int AS attempts
+    FROM subscription_rate_limits
+    WHERE kind = $1
+      AND identifier_hash = $2
+      AND created_at > NOW() - ($3 * INTERVAL '1 second')
+    `,
+    [kind, identifierHash, windowSeconds]
+  );
+  if ((rows[0]?.attempts || 0) >= maxAttempts) {
+    const err = new Error("Too many attempts");
+    err.statusCode = 429;
+    err.publicMessage = "Too many attempts. Please wait a bit and try again.";
+    throw err;
+  }
+  await client.query(
+    `
+    INSERT INTO subscription_rate_limits (kind, identifier_hash)
+    VALUES ($1, $2)
+    `,
+    [kind, identifierHash]
+  );
+}
+
 async function recordDeliveryLog(client, { sub, channel, status, recipient, error }) {
   await client.query(
     `
@@ -418,6 +455,18 @@ async function ensureManageColumns(client) {
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ`);
   await client.query(`
+    CREATE TABLE IF NOT EXISTS subscription_rate_limits (
+      id BIGSERIAL PRIMARY KEY,
+      kind TEXT NOT NULL,
+      identifier_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS idx_subscription_rate_limits_lookup
+    ON subscription_rate_limits (kind, identifier_hash, created_at)
+  `);
+  await client.query(`
     CREATE TABLE IF NOT EXISTS alert_delivery_logs (
       id BIGSERIAL PRIMARY KEY,
       subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE SET NULL,
@@ -484,6 +533,21 @@ async function handleAuth(req, res, client) {
   const password = String(body.password || "");
   if (!isValidAccountEmail(email)) return res.status(400).json({ error: "Enter a valid email address" });
   if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters" });
+
+  if (action === "register" || action === "login") {
+    await enforceRateLimit(client, {
+      kind: `auth:${action}:ip`,
+      identifier: clientIp(req),
+      maxAttempts: action === "login" ? 20 : 10,
+      windowSeconds: 60 * 60,
+    });
+    await enforceRateLimit(client, {
+      kind: `auth:${action}:email`,
+      identifier: email,
+      maxAttempts: action === "login" ? 10 : 5,
+      windowSeconds: 60 * 60,
+    });
+  }
 
   if (action === "register") {
     const accountId = crypto.randomUUID();
@@ -555,7 +619,7 @@ async function attachSubscriptionToSessionUser(client, req, sub) {
   if (!sub || sub.account_id) return sub;
   const user = await getSessionUser(client, req);
   if (!user) return sub;
-  if (sub.email && String(sub.email).toLowerCase() !== String(user.email).toLowerCase()) return sub;
+  if (!sub.email || String(sub.email).toLowerCase() !== String(user.email).toLowerCase()) return sub;
   const { rows } = await client.query(
     `
     UPDATE alert_subscriptions
@@ -575,7 +639,12 @@ module.exports = async (req, res) => {
   if (!process.env.DATABASE_URL) {
     return res.status(500).send(errorPage(req, "Setup Needed", "DATABASE_URL is not configured.", 500).html);
   }
-  const body = req.method === "POST" ? parseBody(req) : {};
+  let body;
+  try {
+    body = req.method === "POST" ? parseBody(req) : {};
+  } catch (_) {
+    return res.status(400).json({ error: "Invalid request body" });
+  }
   const isAuthRequest = !!req.query.auth || (req.method === "POST" && wantsJson(req) && body.action);
   const token = String(req.method === "POST" ? body.token || "" : req.query.token || "");
   if (!token && !isAuthRequest) {
