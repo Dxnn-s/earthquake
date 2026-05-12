@@ -534,14 +534,21 @@
           <div class="subscription-map-tools">
             <div>
               <h5>Pick alert area on map</h5>
-              <p class="muted">Click the map to set the alert center. Adjust radius with the slider or field above.</p>
+              <p class="muted">Click the map to set the center, drag the marker to move it, or drag the radius handle to resize the circle.</p>
             </div>
             <div class="subscription-radius-row">
               <input type="range" id="subRadiusSlider" min="25" max="5000" step="25" value="500" aria-label="Alert radius in kilometers" />
               <span id="subRadiusDisplay" class="slider-value">500 km</span>
             </div>
           </div>
+          <div class="subscription-radius-presets" aria-label="Radius presets">
+            <button type="button" data-radius="50">50 km</button>
+            <button type="button" data-radius="100">100 km</button>
+            <button type="button" data-radius="500">500 km</button>
+            <button type="button" data-radius="1000">1000 km</button>
+          </div>
           <div id="subscriptionMap" class="subscription-map" aria-label="Subscription radius picker map"></div>
+          <p id="subMapStatus" class="subscription-map-status">Worldwide alerts are selected. Pick Near me or click the map to draw a radius.</p>
           <p id="subPreview" class="subscription-preview">You will receive worldwide alerts for M5.5 and above.</p>
         </div>
       </div>

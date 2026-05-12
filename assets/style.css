@@ -1916,6 +1916,32 @@ body::before {
   accent-color: var(--accent);
 }
 
+.subscription-radius-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.subscription-radius-presets button {
+  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.subscription-radius-presets button:hover,
+.subscription-radius-presets button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .subscription-map {
   height: 240px;
   margin-top: 12px;
@@ -1924,6 +1950,29 @@ body::before {
   overflow: hidden;
   background: var(--input-bg);
   box-shadow: var(--tight-shadow);
+}
+
+.subscription-radius-handle {
+  width: 22px;
+  height: 22px;
+}
+
+.subscription-radius-handle span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 2px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 999px;
+  background: var(--warning);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.subscription-map-status {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .subscription-threshold input[type=range] {

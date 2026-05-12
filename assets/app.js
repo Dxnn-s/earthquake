@@ -183,11 +183,13 @@
     radiusSlider: document.getElementById('subRadiusSlider'),
     radiusDisplay: document.getElementById('subRadiusDisplay'),
     map: document.getElementById('subscriptionMap'),
+    mapStatus: document.getElementById('subMapStatus'),
     useLocation: document.getElementById('subUseLocation'),
     submit: document.getElementById('subSubmit'),
     status: document.getElementById('subscriptionStatus'),
     preview: document.getElementById('subPreview'),
     presets: Array.from(document.querySelectorAll('.subscription-preset')),
+    radiusPresets: Array.from(document.querySelectorAll('.subscription-radius-presets button')),
     areaOptions: Array.from(document.querySelectorAll('.area-option')),
   };
 
@@ -755,11 +757,30 @@
     let subMap = null;
     let subMarker = null;
     let subCircle = null;
+    let subRadiusHandle = null;
+
+    const setMapStatus = (message) => {
+      if (subEls.mapStatus) subEls.mapStatus.textContent = message || '';
+    };
 
     const updateRadiusDisplay = () => {
       const radius = Number(subEls.radius?.value || subEls.radiusSlider?.value || 500);
       if (subEls.radiusDisplay) subEls.radiusDisplay.textContent = `${Number.isFinite(radius) ? Math.round(radius) : 500} km`;
       if (subEls.radiusSlider && Number.isFinite(radius)) subEls.radiusSlider.value = String(Math.min(5000, Math.max(25, radius)));
+    };
+
+    const radiusHandleLatLng = (lat, lon, radiusKm) => {
+      return [Number(lat) + Number(radiusKm || 500) / 111, Number(lon)];
+    };
+
+    const distanceKm = (a, b) => {
+      const toRad = (value) => Number(value) * Math.PI / 180;
+      const lat1 = toRad(a.lat);
+      const lat2 = toRad(b.lat);
+      const dlat = toRad(b.lat - a.lat);
+      const dlon = toRad(b.lng - a.lng);
+      const h = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
+      return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     };
 
     const clearSubscriptionCircle = () => {
@@ -771,6 +792,10 @@
       if (subCircle) {
         subMap.removeLayer(subCircle);
         subCircle = null;
+      }
+      if (subRadiusHandle) {
+        subMap.removeLayer(subRadiusHandle);
+        subRadiusHandle = null;
       }
     };
 
@@ -804,6 +829,41 @@
       }
       subCircle.setLatLng(latLng);
       subCircle.setRadius(radius * 1000);
+      const handleLatLng = radiusHandleLatLng(lat, lon, radius);
+      if (!subRadiusHandle) {
+        subRadiusHandle = L.marker(handleLatLng, {
+          draggable: true,
+          icon: L.divIcon({
+            className: 'subscription-radius-handle',
+            html: '<span></span>',
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+          }),
+        }).addTo(subMap);
+        subRadiusHandle.on('mousedown', () => {
+          if (subMap) subMap.dragging.disable();
+        });
+        subRadiusHandle.on('drag', () => {
+          const next = subRadiusHandle.getLatLng();
+          const center = {
+            lat: Number(subEls.lat?.value),
+            lng: Number(subEls.lon?.value),
+          };
+          if (!Number.isFinite(center.lat) || !Number.isFinite(center.lng)) return;
+          const nextRadius = Math.max(25, Math.min(5000, Math.round(distanceKm(center, next) / 25) * 25));
+          if (subEls.radius) subEls.radius.value = String(nextRadius);
+          updateRadiusDisplay();
+          subCircle.setRadius(nextRadius * 1000);
+          setMapStatus(`Radius resized to ${nextRadius} km.`);
+          updateSubscriptionPreview();
+        });
+        subRadiusHandle.on('dragend', () => {
+          if (subMap) subMap.dragging.enable();
+          updateSubscriptionCircle();
+        });
+      }
+      subRadiusHandle.setLatLng(handleLatLng);
+      setMapStatus(`Alert circle centered at ${Number(lat).toFixed(3)}, ${Number(lon).toFixed(3)} with ${Math.round(radius)} km radius.`);
     };
 
     const setSubscriptionLocation = (lat, lon, radius = null, pan = true) => {
@@ -861,6 +921,9 @@
       updateRadiusDisplay();
       updateSubscriptionCircle();
       updateSubscriptionPreview();
+      if (areaMode === 'worldwide') {
+        setMapStatus('Worldwide alerts are selected. Pick Near me or click the map to draw a radius.');
+      }
     };
     const updateMagDisplay = (value) => {
       const n = Number(value);
@@ -905,6 +968,18 @@
         updateSubscriptionPreview();
       });
     }
+    subEls.radiusPresets.forEach(button => {
+      button.addEventListener('click', () => {
+        const radius = Number(button.dataset.radius || 500);
+        if (subEls.radius) subEls.radius.value = String(radius);
+        if (subEls.radiusSlider) subEls.radiusSlider.value = String(Math.min(5000, Math.max(25, radius)));
+        setAreaMode('nearby', false);
+        updateRadiusDisplay();
+        updateSubscriptionCircle();
+        updateSubscriptionPreview();
+        subEls.radiusPresets.forEach(item => item.classList.toggle('active', item === button));
+      });
+    });
     window.addEventListener('subscription-map-visible', () => {
       const map = ensureSubscriptionMap();
       if (map) {
