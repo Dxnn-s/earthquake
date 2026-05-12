@@ -560,6 +560,31 @@ body {
   gap: 8px;
 }
 
+.calibration-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.calibration-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.calibration-item strong,
+.calibration-item span {
+  display: block;
+}
+
+.calibration-item span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .backtest-window {
   display: grid;
   grid-template-columns: minmax(160px, 0.8fr) minmax(160px, 1fr) minmax(100px, 0.6fr);
@@ -1675,6 +1700,7 @@ body {
   .analysis-grid,
   .analysis-detail-grid,
   .analysis-backtest-grid,
+  .calibration-grid,
   .backtest-window,
   .regional-risk-grid,
   .map-controls,

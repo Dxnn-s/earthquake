@@ -211,6 +211,7 @@
     backtestMae: document.getElementById('backtestMae'),
     backtestM5Brier: document.getElementById('backtestM5Brier'),
     backtestM6Brier: document.getElementById('backtestM6Brier'),
+    backtestCalibration: document.getElementById('backtestCalibration'),
     backtestList: document.getElementById('backtestWindowsList'),
     historyRefresh: document.getElementById('analysisHistoryRefresh'),
     historyStatus: document.getElementById('analysisHistoryStatus'),
@@ -1171,6 +1172,18 @@
     if (analysisEls.backtestMae) analysisEls.backtestMae.textContent = Number.isFinite(Number(summary.mean_absolute_count_error)) ? String(summary.mean_absolute_count_error) : '-';
     if (analysisEls.backtestM5Brier) analysisEls.backtestM5Brier.textContent = Number.isFinite(Number(brier.m5_plus)) ? String(brier.m5_plus) : '-';
     if (analysisEls.backtestM6Brier) analysisEls.backtestM6Brier.textContent = Number.isFinite(Number(brier.m6_plus)) ? String(brier.m6_plus) : '-';
+    if (analysisEls.backtestCalibration) {
+      const calibration = summary.calibration || {};
+      analysisEls.backtestCalibration.innerHTML = ['m5_plus', 'm6_plus'].map(key => {
+        const item = calibration[key] || {};
+        return `
+          <div class="calibration-item">
+            <strong>${escapeHtml(key.toUpperCase().replace('_PLUS', '+'))}</strong>
+            <span>Forecast ${escapeHtml(pct(item.mean_forecast_probability))} / observed ${escapeHtml(pct(item.observed_frequency))} / gap ${escapeHtml(pct(item.calibration_gap))}</span>
+          </div>
+        `;
+      }).join('');
+    }
     if (analysisEls.backtestList) {
       analysisEls.backtestList.innerHTML = (data.windows || []).map(row => `
         <div class="backtest-window">

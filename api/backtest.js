@@ -82,12 +82,24 @@ function summarize(windows) {
       return sum + (pred - actual) ** 2;
     }, 0) / count;
   });
+  const calibration = {};
+  THRESHOLDS.forEach(threshold => {
+    const key = `m${threshold}_plus`;
+    const meanForecast = windows.reduce((sum, row) => sum + row.thresholds[key].probability, 0) / count;
+    const observedRate = windows.reduce((sum, row) => sum + (row.thresholds[key].occurred ? 1 : 0), 0) / count;
+    calibration[key] = {
+      mean_forecast_probability: round(meanForecast, 4),
+      observed_frequency: round(observedRate, 4),
+      calibration_gap: round(meanForecast - observedRate, 4),
+    };
+  });
   return {
     windows: windows.length,
     mean_absolute_count_error: round(meanAbsoluteError, 3),
     mean_actual_count: round(meanActual, 3),
     mean_expected_count: round(meanExpected, 3),
     brier_scores: Object.fromEntries(Object.entries(brier).map(([key, value]) => [key, round(value, 4)])),
+    calibration,
   };
 }
 
