@@ -33,10 +33,27 @@ CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscription
 CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
     subscription_id UUID REFERENCES alert_subscriptions(id) ON DELETE CASCADE,
     v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE CASCADE,
+    canonical_src_event_id TEXT,
     threshold NUMERIC NOT NULL,
     sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (subscription_id, v1_id, threshold)
 );
+ALTER TABLE subscription_alerts_sent ADD COLUMN IF NOT EXISTS canonical_src_event_id TEXT;
+UPDATE subscription_alerts_sent sent
+SET canonical_src_event_id = cluster.canonical_src_event_id
+FROM earthquake_clusters_v1 cluster
+WHERE sent.v1_id = cluster.v1_id
+  AND sent.canonical_src_event_id IS NULL;
+DELETE FROM subscription_alerts_sent a
+USING subscription_alerts_sent b
+WHERE a.ctid < b.ctid
+  AND a.subscription_id = b.subscription_id
+  AND a.canonical_src_event_id IS NOT NULL
+  AND a.canonical_src_event_id = b.canonical_src_event_id
+  AND a.threshold = b.threshold;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_alerts_sent_source
+    ON subscription_alerts_sent (subscription_id, canonical_src_event_id, threshold)
+    WHERE canonical_src_event_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS alert_delivery_logs (
     id BIGSERIAL PRIMARY KEY,

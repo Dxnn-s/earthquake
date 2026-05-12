@@ -70,7 +70,12 @@ CREATE TABLE IF NOT EXISTS v1_membership (
 -- Alert bookkeeping
 CREATE TABLE IF NOT EXISTS alerts_fired (
     v1_id UUID REFERENCES earthquake_clusters_v1(v1_id) ON DELETE CASCADE,
+    canonical_src_event_id TEXT,
     threshold NUMERIC NOT NULL,
     fired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (v1_id, threshold)
 );
+ALTER TABLE alerts_fired ADD COLUMN IF NOT EXISTS canonical_src_event_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_fired_source
+    ON alerts_fired (canonical_src_event_id, threshold)
+    WHERE canonical_src_event_id IS NOT NULL;

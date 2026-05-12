@@ -463,12 +463,31 @@ def record_alert(conn, v1_id: str, threshold: float) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO alerts_fired (v1_id, threshold) VALUES (%s, %s)
+            INSERT INTO alerts_fired (v1_id, canonical_src_event_id, threshold)
+            SELECT %s, canonical_src_event_id, %s
+            FROM earthquake_clusters_v1
+            WHERE v1_id = %s
             ON CONFLICT DO NOTHING
             """,
-            (v1_id, threshold),
+            (v1_id, threshold, v1_id),
         )
     conn.commit()
+
+
+def reserve_global_alert(conn, v1_id: str, threshold: float, source_event_id: Optional[str] = None) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO alerts_fired (v1_id, canonical_src_event_id, threshold)
+            VALUES (%s, %s, %s)
+            ON CONFLICT DO NOTHING
+            RETURNING 1
+            """,
+            (v1_id, source_event_id, threshold),
+        )
+        reserved = cur.fetchone() is not None
+    conn.commit()
+    return reserved
 
 
 def alert_title(payload: Dict[str, Any]) -> str:
@@ -682,10 +701,13 @@ def subscription_alert_already_sent(conn, subscription_id: str, payload: Dict[st
             JOIN earthquake_clusters_v1 cluster ON cluster.v1_id = sent.v1_id
             WHERE sent.subscription_id = %s
               AND sent.threshold = %s
-              AND cluster.canonical_src_event_id = %s
+              AND (
+                sent.canonical_src_event_id = %s
+                OR cluster.canonical_src_event_id = %s
+              )
             LIMIT 1
             """,
-            (subscription_id, threshold, source_event_id),
+            (subscription_id, threshold, source_event_id, source_event_id),
         )
         return bool(cur.fetchone())
 
@@ -694,9 +716,43 @@ def record_subscription_alert(conn, subscription_id: str, v1_id: str, threshold:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO subscription_alerts_sent (subscription_id, v1_id, threshold)
-            VALUES (%s, %s, %s)
+            INSERT INTO subscription_alerts_sent (subscription_id, v1_id, canonical_src_event_id, threshold)
+            SELECT %s, %s, canonical_src_event_id, %s
+            FROM earthquake_clusters_v1
+            WHERE v1_id = %s
             ON CONFLICT DO NOTHING
+            """,
+            (subscription_id, v1_id, threshold, v1_id),
+        )
+    conn.commit()
+
+
+def reserve_subscription_alert(conn, subscription_id: str, payload: Dict[str, Any], threshold: float) -> bool:
+    if subscription_alert_already_sent(conn, subscription_id, payload, threshold):
+        return False
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO subscription_alerts_sent (subscription_id, v1_id, canonical_src_event_id, threshold)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT DO NOTHING
+            RETURNING 1
+            """,
+            (subscription_id, payload["v1_id"], payload.get("canonical_src_event_id"), threshold),
+        )
+        reserved = cur.fetchone() is not None
+    conn.commit()
+    return reserved
+
+
+def release_subscription_alert(conn, subscription_id: str, v1_id: str, threshold: float) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM subscription_alerts_sent
+            WHERE subscription_id = %s
+              AND v1_id = %s
+              AND threshold = %s
             """,
             (subscription_id, v1_id, threshold),
         )
@@ -754,7 +810,7 @@ def subscription_body(payload: Dict[str, Any], sub: Dict[str, Any]) -> str:
 
 def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) -> None:
     threshold = float(sub["min_mag"])
-    if subscription_alert_already_sent(conn, sub["id"], payload, threshold):
+    if not reserve_subscription_alert(conn, sub["id"], payload, threshold):
         return
     delivered = False
     if sub.get("email_enabled") and sub.get("email"):
@@ -783,9 +839,8 @@ def send_subscription_alert(conn, sub: Dict[str, Any], payload: Dict[str, Any]) 
         sent = send_twilio_sms_to([sub["phone_e164"]], payload, "subscription Twilio SMS")
         record_delivery_log(conn, sub, payload, "twilio", "sent" if sent else "failed", sub["phone_e164"])
         delivered = sent or delivered
-    if delivered:
-        record_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
-    else:
+    if not delivered:
+        release_subscription_alert(conn, sub["id"], payload["v1_id"], threshold)
         print(f"[alerts] subscription delivery failed; not recording sent subscription_id={sub['id']} v1_id={payload['v1_id']}")
 
 
@@ -965,7 +1020,12 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
     }
     matching_subscriptions = load_matching_subscriptions(conn, payload)
 
-    if should_fire_global_alert(conn, v1_id, best_mag_float, prev_best_mag):
+    if should_fire_global_alert(conn, v1_id, best_mag_float, prev_best_mag) and reserve_global_alert(
+        conn,
+        v1_id,
+        ALERT_MAG_THRESHOLD,
+        payload.get("canonical_src_event_id"),
+    ):
         legacy_email_recipients = filter_legacy_recipients(
             split_recipients(ALERT_EMAIL_TO),
             [sub.get("email") for sub in matching_subscriptions if sub.get("email_enabled")],
@@ -985,7 +1045,6 @@ def trigger_alert_if_needed(conn, v1_id: str, prev_best_mag: Optional[float]) ->
         send_alert_email(payload, legacy_email_recipients)
         send_alert_sms(payload, legacy_sms_recipients)
         send_twilio_sms(payload, legacy_twilio_recipients)
-        record_alert(conn, v1_id, ALERT_MAG_THRESHOLD)
         print(f"[alerts] fired threshold={ALERT_MAG_THRESHOLD} for v1_id={v1_id} mag={best_mag}")
 
     for sub in matching_subscriptions:
@@ -1014,6 +1073,50 @@ def ensure_worker_runs_table(conn) -> None:
         cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_event_time TIMESTAMPTZ")
         cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS latest_last_updated TIMESTAMPTZ")
         cur.execute("ALTER TABLE worker_runs ADD COLUMN IF NOT EXISTS error_message TEXT")
+        cur.execute(
+            """
+            DO $$
+            BEGIN
+              IF to_regclass('public.alerts_fired') IS NOT NULL THEN
+                ALTER TABLE alerts_fired
+                  ADD COLUMN IF NOT EXISTS canonical_src_event_id TEXT;
+                UPDATE alerts_fired fired
+                SET canonical_src_event_id = cluster.canonical_src_event_id
+                FROM earthquake_clusters_v1 cluster
+                WHERE fired.v1_id = cluster.v1_id
+                  AND fired.canonical_src_event_id IS NULL;
+                DELETE FROM alerts_fired a
+                USING alerts_fired b
+                WHERE a.ctid < b.ctid
+                  AND a.canonical_src_event_id IS NOT NULL
+                  AND a.canonical_src_event_id = b.canonical_src_event_id
+                  AND a.threshold = b.threshold;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_fired_source
+                  ON alerts_fired (canonical_src_event_id, threshold)
+                  WHERE canonical_src_event_id IS NOT NULL;
+              END IF;
+              IF to_regclass('public.subscription_alerts_sent') IS NOT NULL THEN
+                ALTER TABLE subscription_alerts_sent
+                  ADD COLUMN IF NOT EXISTS canonical_src_event_id TEXT;
+                UPDATE subscription_alerts_sent sent
+                SET canonical_src_event_id = cluster.canonical_src_event_id
+                FROM earthquake_clusters_v1 cluster
+                WHERE sent.v1_id = cluster.v1_id
+                  AND sent.canonical_src_event_id IS NULL;
+                DELETE FROM subscription_alerts_sent a
+                USING subscription_alerts_sent b
+                WHERE a.ctid < b.ctid
+                  AND a.subscription_id = b.subscription_id
+                  AND a.canonical_src_event_id IS NOT NULL
+                  AND a.canonical_src_event_id = b.canonical_src_event_id
+                  AND a.threshold = b.threshold;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_alerts_sent_source
+                  ON subscription_alerts_sent (subscription_id, canonical_src_event_id, threshold)
+                  WHERE canonical_src_event_id IS NOT NULL;
+              END IF;
+            END $$;
+            """
+        )
     conn.commit()
 
 
@@ -1093,6 +1196,7 @@ def ingest_once() -> None:
         fetched = len(features)
         new_v0_ids: List[int] = []
         with get_conn() as conn:
+            ensure_worker_runs_table(conn)
             for feat in features:
                 ev = normalize_feature(feat)
                 if ev is None:
