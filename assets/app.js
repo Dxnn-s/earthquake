@@ -2162,6 +2162,9 @@
         const tone = worker.status === 'success' && ageMs < 20 * 60 * 1000 ? 'healthy' : (worker.status === 'failed' ? 'error' : 'warning');
         setStatusTile(els.statusWorker, worker.status === 'success' ? 'Healthy' : 'Failed', tone);
         setStatusTile(els.statusLastRun, finished ? relativeAge(finished) : '-', tone);
+      } else if (data.schema && data.schema.worker_runs === false) {
+        setStatusTile(els.statusWorker, 'Setup needed', 'warning');
+        setStatusTile(els.statusLastRun, 'Run schema', 'warning');
       } else {
         setStatusTile(els.statusWorker, 'No runs', 'warning');
         setStatusTile(els.statusLastRun, '-', 'warning');
