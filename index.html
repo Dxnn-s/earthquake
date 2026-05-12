@@ -14,9 +14,18 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3"></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   </head>
   <body>
     <canvas id="seismicShader" class="seismic-shader" aria-hidden="true"></canvas>
+    <svg class="svg-filters" aria-hidden="true" focusable="false">
+      <filter id="liquidText">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.04" numOctaves="2" seed="8" result="liquidNoise">
+          <animate attributeName="baseFrequency" dur="9s" values="0.012 0.04;0.026 0.022;0.012 0.04" repeatCount="indefinite" />
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="liquidNoise" scale="5" />
+      </filter>
+    </svg>
     <header class="app-header">
       <div class="header-content">
         <div>
@@ -112,6 +121,43 @@
         </div>
       </div>
     </header>
+
+    <section class="visual-home" aria-labelledby="visualHomeTitle">
+      <div class="visual-home-copy">
+        <p class="visual-kicker">Live seismic intelligence</p>
+        <h2 id="visualHomeTitle" class="liquid-wordmark">Earthquake Signal Atlas</h2>
+        <p class="visual-lede">A live USGS dashboard for tracking earthquake activity, alert rules, worker health, and exploratory forecasting.</p>
+        <div class="visual-actions">
+          <button id="homeEnterDashboard" class="test-btn primary" type="button">Open Dashboard</button>
+          <button id="homeOpenAlerts" class="btn-ghost" type="button">Create Alert</button>
+        </div>
+        <div class="visual-glass-grid">
+          <div class="liquid-glass-card" data-tilt-card>
+            <span>Realtime</span>
+            <strong>USGS ingest</strong>
+            <small>Worker status, database freshness, and latest event tracking.</small>
+          </div>
+          <div class="liquid-glass-card" data-tilt-card>
+            <span>Personal</span>
+            <strong>Email + SMS alerts</strong>
+            <small>Instant, daily, or weekly rules with radius filtering.</small>
+          </div>
+          <div class="liquid-glass-card" data-tilt-card>
+            <span>Analysis</span>
+            <strong>Forecast lab</strong>
+            <small>Baseline ML-compatible prediction surface for future equations.</small>
+          </div>
+        </div>
+      </div>
+      <div class="visual-orbit">
+        <canvas id="homeGlobe" aria-label="Animated seismic globe"></canvas>
+        <div class="orbit-readout liquid-glass-card" data-tilt-card>
+          <span>Signal density</span>
+          <strong id="homeSignalCount">Loading</strong>
+          <small id="homeSignalMeta">Waiting for live events.</small>
+        </div>
+      </div>
+    </section>
 
     <nav class="dashboard-tabs" aria-label="Dashboard sections">
       <button class="tab-btn active" type="button" data-tab="overview">Overview</button>
@@ -719,7 +765,8 @@
 
     <footer class="app-footer"></footer>
 
-    <script src="assets/seismic-shader.js?v=20260512-liquid"></script>
-    <script src="assets/app.js?v=20260512-liquid"></script>
+    <script src="assets/seismic-shader.js?v=20260512-home"></script>
+    <script src="assets/home-visuals.js?v=20260512-home"></script>
+    <script src="assets/app.js?v=20260512-home"></script>
   </body>
   </html>
