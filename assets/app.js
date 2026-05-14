@@ -64,6 +64,25 @@
       tp.tooltip.bodyColor = c.text;
       quickState.chart.update();
     }
+    [state.analysisTrendChart, state.analysisMagChart].forEach(chart => {
+      if (!chart) return;
+      const sc = chart.options.scales || {};
+      Object.values(sc).forEach(axis => {
+        if (!axis) return;
+        if (axis.ticks) axis.ticks.color = c.text;
+        if (axis.grid) axis.grid.color = c.grid;
+        if (axis.title) axis.title.color = c.text;
+      });
+      const plugins = chart.options.plugins || {};
+      if (plugins.legend?.labels) plugins.legend.labels.color = c.text;
+      if (plugins.tooltip) {
+        plugins.tooltip.backgroundColor = c.tooltipBg;
+        plugins.tooltip.borderColor = c.tooltipBorder;
+        plugins.tooltip.titleColor = c.text;
+        plugins.tooltip.bodyColor = c.text;
+      }
+      chart.update();
+    });
   }
 
   function initTheme() {
@@ -202,6 +221,12 @@
     horizon: document.getElementById('analysisHorizon'),
     minMag: document.getElementById('analysisMinMag'),
     lookback: document.getElementById('analysisLookback'),
+    trendMetric: document.getElementById('analysisTrendMetric'),
+    trendBucket: document.getElementById('analysisTrendBucket'),
+    magBin: document.getElementById('analysisMagBin'),
+    patternStatus: document.getElementById('analysisPatternStatus'),
+    trendChart: document.getElementById('analysisTrendChart'),
+    magChart: document.getElementById('analysisMagChart'),
     status: document.getElementById('analysisStatus'),
     expected: document.getElementById('analysisExpected'),
     risk: document.getElementById('analysisRisk'),
@@ -292,6 +317,8 @@
     activeQueryLabel: null,
     hideDuplicates: false,
     lastPrediction: null,
+    analysisTrendChart: null,
+    analysisMagChart: null,
   };
   
   const quickState = {
@@ -699,6 +726,7 @@
     state.data = (data || []).slice().sort((a, b) => a.time - b.time);
     refreshRegionOptions(state.data);
     updateChart();
+    renderAnalysisPatterns();
     updateFreshness(state.data);
     const msg = label ? `Showing ${state.data.length} events (${label})` : `Showing ${state.data.length} events`;
     setStatus(msg);
@@ -1205,6 +1233,158 @@
     analysisEls.historyStatus.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
+  function setPatternStatus(message, isError = false) {
+    if (!analysisEls.patternStatus) return;
+    analysisEls.patternStatus.textContent = message || '';
+    analysisEls.patternStatus.style.color = isError ? 'var(--danger)' : 'var(--muted)';
+  }
+
+  function getAnalysisRows() {
+    const lookbackDays = Math.min(365, Math.max(2, Number(analysisEls.lookback?.value || 30)));
+    const minMag = Math.min(10, Math.max(0, Number(analysisEls.minMag?.value || 2.5)));
+    const region = analysisEls.region?.value || 'All';
+    const start = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
+    return (state.data || [])
+      .filter(row => row.time && !Number.isNaN(row.time.getTime()))
+      .filter(row => row.time >= start)
+      .filter(row => Number(row.mag) >= minMag)
+      .filter(row => region === 'All' || row.region === region)
+      .sort((a, b) => a.time - b.time);
+  }
+
+  function startOfWeek(date) {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - d.getDay());
+    return d;
+  }
+
+  function formatBucketLabel(date, bucket) {
+    if (bucket === 'week') return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} wk`;
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function buildTrendSeries(rows) {
+    const bucket = analysisEls.trendBucket?.value || 'day';
+    const metric = analysisEls.trendMetric?.value || 'count';
+    const groups = new Map();
+    rows.forEach(row => {
+      const keyDate = bucket === 'week' ? startOfWeek(row.time) : new Date(row.time.getFullYear(), row.time.getMonth(), row.time.getDate());
+      const key = keyDate.toISOString();
+      if (!groups.has(key)) groups.set(key, { date: keyDate, count: 0, magSum: 0, maxMag: -Infinity });
+      const item = groups.get(key);
+      const mag = Number(row.mag);
+      item.count += 1;
+      item.magSum += Number.isFinite(mag) ? mag : 0;
+      item.maxMag = Math.max(item.maxMag, Number.isFinite(mag) ? mag : -Infinity);
+    });
+    const ordered = Array.from(groups.values()).sort((a, b) => a.date - b.date);
+    const label = metric === 'maxMag' ? 'Strongest magnitude' : metric === 'avgMag' ? 'Average magnitude' : 'Event count';
+    return {
+      label,
+      labels: ordered.map(item => formatBucketLabel(item.date, bucket)),
+      values: ordered.map(item => {
+        if (metric === 'maxMag') return roundMetric(item.maxMag, 2);
+        if (metric === 'avgMag') return roundMetric(item.magSum / Math.max(1, item.count), 2);
+        return item.count;
+      }),
+    };
+  }
+
+  function buildMagnitudeDistribution(rows) {
+    const binSize = Number(analysisEls.magBin?.value || 1);
+    const size = [0.5, 1].includes(binSize) ? binSize : 1;
+    const bins = new Map();
+    rows.forEach(row => {
+      const mag = Number(row.mag);
+      if (!Number.isFinite(mag)) return;
+      const start = Math.floor(mag / size) * size;
+      const capped = start >= 8 ? 8 : start;
+      const decimals = size === 1 ? 0 : 1;
+      const key = capped >= 8 ? 'M8+' : `M${capped.toFixed(decimals)}-${(capped + size).toFixed(decimals)}`;
+      bins.set(key, (bins.get(key) || 0) + 1);
+    });
+    return {
+      labels: Array.from(bins.keys()),
+      values: Array.from(bins.values()),
+    };
+  }
+
+  function renderAnalysisPatterns() {
+    if (!analysisEls.trendChart || !analysisEls.magChart || typeof Chart === 'undefined') return;
+    const rows = getAnalysisRows();
+    const c = getChartColors();
+    const trend = buildTrendSeries(rows);
+    const distribution = buildMagnitudeDistribution(rows);
+    const commonOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: c.text } },
+        tooltip: {
+          backgroundColor: c.tooltipBg,
+          borderColor: c.tooltipBorder,
+          borderWidth: 1,
+          titleColor: c.text,
+          bodyColor: c.text,
+        },
+      },
+      scales: {
+        x: { ticks: { color: c.text, maxRotation: 0 }, grid: { color: c.grid } },
+        y: { beginAtZero: true, ticks: { color: c.text }, grid: { color: c.grid } },
+      },
+    };
+
+    const trendData = {
+      labels: trend.labels,
+      datasets: [{
+        label: trend.label,
+        data: trend.values,
+        borderColor: c.accent,
+        backgroundColor: c.accentBg,
+        fill: true,
+        tension: 0.28,
+        pointRadius: 3,
+      }],
+    };
+    if (state.analysisTrendChart) {
+      state.analysisTrendChart.data = trendData;
+      state.analysisTrendChart.options = commonOptions;
+      state.analysisTrendChart.update();
+    } else {
+      state.analysisTrendChart = new Chart(analysisEls.trendChart.getContext('2d'), {
+        type: 'line',
+        data: trendData,
+        options: commonOptions,
+      });
+    }
+
+    const magData = {
+      labels: distribution.labels,
+      datasets: [{
+        label: 'Events',
+        data: distribution.values,
+        borderColor: c.orange,
+        backgroundColor: c.orangeBg,
+        borderWidth: 2,
+      }],
+    };
+    if (state.analysisMagChart) {
+      state.analysisMagChart.data = magData;
+      state.analysisMagChart.options = commonOptions;
+      state.analysisMagChart.update();
+    } else {
+      state.analysisMagChart = new Chart(analysisEls.magChart.getContext('2d'), {
+        type: 'bar',
+        data: magData,
+        options: commonOptions,
+      });
+    }
+
+    const region = analysisEls.region?.value || 'All';
+    setPatternStatus(rows.length ? `${rows.length} events charted for ${region}.` : 'No matching events for these analysis filters.');
+  }
+
   function renderPrediction(data) {
     state.lastPrediction = data;
     const p = data.predictions || {};
@@ -1438,8 +1618,16 @@
     if (analysisEls.backtestRun) analysisEls.backtestRun.addEventListener('click', runAnalysisBacktest);
     [analysisEls.model, analysisEls.region, analysisEls.horizon, analysisEls.minMag, analysisEls.lookback].forEach(input => {
       if (!input) return;
-      input.addEventListener('change', runAnalysisForecast);
+      input.addEventListener('change', () => {
+        renderAnalysisPatterns();
+        runAnalysisForecast();
+      });
     });
+    [analysisEls.trendMetric, analysisEls.trendBucket, analysisEls.magBin].forEach(input => {
+      if (!input) return;
+      input.addEventListener('change', renderAnalysisPatterns);
+    });
+    renderAnalysisPatterns();
   }
 
   function initDeliveryLogs() {
@@ -3024,6 +3212,7 @@
       setStatus('');
       bindControls();
       updateChart();
+      renderAnalysisPatterns();
       loadSystemStatus();
       runAnalysisForecast();
       const hashEventId = getEventIdFromHash();

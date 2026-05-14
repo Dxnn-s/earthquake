@@ -372,6 +372,49 @@
           <strong id="analysisAnomaly">-</strong>
         </div>
       </div>
+      <div class="analysis-panel analysis-patterns">
+        <div class="analysis-backtest-head">
+          <div>
+            <h4>Trend Explorer</h4>
+            <p class="muted">Use the forecast filters above, then adjust these chart settings to inspect activity patterns.</p>
+          </div>
+          <div class="analysis-chart-controls">
+            <label>
+              Trend metric
+              <select id="analysisTrendMetric">
+                <option value="count">Event count</option>
+                <option value="maxMag">Strongest magnitude</option>
+                <option value="avgMag">Average magnitude</option>
+              </select>
+            </label>
+            <label>
+              Group by
+              <select id="analysisTrendBucket">
+                <option value="day">Day</option>
+                <option value="week">Week</option>
+              </select>
+            </label>
+            <label>
+              Magnitude bins
+              <select id="analysisMagBin">
+                <option value="0.5">0.5 M</option>
+                <option value="1" selected>1.0 M</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="analysisPatternStatus" class="analysis-status muted">Waiting for data.</div>
+        <div class="analysis-chart-grid">
+          <div class="analysis-chart-card">
+            <h5>Activity Trend</h5>
+            <canvas id="analysisTrendChart" height="180"></canvas>
+          </div>
+          <div class="analysis-chart-card">
+            <h5>Magnitude Distribution</h5>
+            <canvas id="analysisMagChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
       <div class="analysis-detail-grid">
         <div class="analysis-panel">
           <h4>Magnitude Bands</h4>

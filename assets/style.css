@@ -1002,6 +1002,10 @@ body::before {
   margin-top: 12px;
 }
 
+.analysis-patterns {
+  margin-bottom: 12px;
+}
+
 .analysis-backtest-head {
   display: flex;
   justify-content: space-between;
@@ -1012,6 +1016,55 @@ body::before {
 .analysis-backtest-head h4,
 .analysis-backtest-head p {
   margin: 0;
+}
+
+.analysis-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.analysis-chart-controls label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+  min-width: 136px;
+}
+
+.analysis-chart-controls select {
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 8px 10px;
+}
+
+.analysis-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.analysis-chart-card {
+  min-height: 250px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.analysis-chart-card h5 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.analysis-chart-card canvas {
+  width: 100% !important;
+  height: 200px !important;
 }
 
 .analysis-backtest-grid {
@@ -2493,6 +2546,7 @@ body::before {
   .analysis-grid,
   .analysis-detail-grid,
   .analysis-backtest-grid,
+  .analysis-chart-grid,
   .calibration-grid,
   .backtest-window,
   .regional-risk-grid,
@@ -2508,6 +2562,15 @@ body::before {
   .analysis-header,
   .analysis-backtest-head {
     flex-direction: column;
+  }
+
+  .analysis-chart-controls {
+    justify-content: stretch;
+    width: 100%;
+  }
+
+  .analysis-chart-controls label {
+    min-width: 100%;
   }
 
   .subscription-group-head,
