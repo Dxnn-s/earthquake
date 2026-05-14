@@ -1218,6 +1218,47 @@ body::before {
 }
 .qq-custom-header p { margin: 0; color: var(--muted); font-size: 13px; }
 
+.nl-query-box {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  padding: 12px;
+}
+
+.nl-query-box label {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 850;
+  margin-bottom: 6px;
+}
+
+.nl-query-box textarea {
+  width: 100%;
+  min-height: 78px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 10px;
+  font: inherit;
+}
+
+.nl-query-box textarea:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.nl-query-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
 .qq-custom-grid {
   margin-top: 14px;
   display: grid;

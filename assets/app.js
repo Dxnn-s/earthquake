@@ -293,6 +293,9 @@
     customEls.lon = customEls.container.querySelector('#customLon');
     customEls.radiusWrap = customEls.container.querySelector('#customRadiusWrap');
     customEls.radius = customEls.container.querySelector('#customRadius');
+    customEls.naturalQuery = customEls.container.querySelector('#naturalQuery');
+    customEls.naturalApply = customEls.container.querySelector('#naturalApply');
+    customEls.naturalStatus = customEls.container.querySelector('#naturalQueryStatus');
     customEls.runBtn = customEls.container.querySelector('#customRun');
     customEls.status = customEls.container.querySelector('#customStatus');
   }
@@ -821,6 +824,12 @@
     if (!customEls.status) return;
     customEls.status.textContent = msg || '';
     customEls.status.style.color = isError ? 'var(--danger)' : 'var(--muted)';
+  }
+
+  function setNaturalStatus(msg, isError) {
+    if (!customEls.naturalStatus) return;
+    customEls.naturalStatus.textContent = msg || '';
+    customEls.naturalStatus.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
 
   function setSubscriptionStatus(msg, tone) {
@@ -2228,6 +2237,163 @@
     });
   }
 
+  const NATURAL_LOCATIONS = [
+    { terms: ['japan', 'tokyo'], mode: 'apac', radius: 1200 },
+    { terms: ['california', 'los angeles', 'san francisco'], mode: 'custom', lat: 36.7783, lon: -119.4179, radius: 900 },
+    { terms: ['alaska', 'anchorage'], mode: 'custom', lat: 64.2008, lon: -149.4937, radius: 1400 },
+    { terms: ['hawaii'], mode: 'custom', lat: 19.8968, lon: -155.5828, radius: 700 },
+    { terms: ['north america', 'usa', 'united states', 'us '], mode: 'na', radius: 3500 },
+    { terms: ['chile'], mode: 'custom', lat: -35.6751, lon: -71.5430, radius: 1600 },
+    { terms: ['indonesia'], mode: 'custom', lat: -2.5489, lon: 118.0149, radius: 1800 },
+    { terms: ['new zealand'], mode: 'custom', lat: -40.9006, lon: 174.8860, radius: 1000 },
+    { terms: ['turkey', 'turkiye'], mode: 'custom', lat: 38.9637, lon: 35.2433, radius: 900 },
+    { terms: ['mexico'], mode: 'custom', lat: 23.6345, lon: -102.5528, radius: 1300 },
+  ];
+
+  const NATURAL_QUERY_BLOCKLIST = [
+    'delete',
+    'drop',
+    'truncate',
+    'insert',
+    'update',
+    'alter',
+    'create',
+    'replace',
+    'merge',
+    'grant',
+    'revoke',
+    'execute',
+    'exec',
+    'copy',
+    'vacuum',
+    'wipe',
+    'remove records',
+    'clear table',
+    'delete table',
+    'drop table',
+    'schema',
+    'password',
+    'secret',
+    'token',
+  ];
+
+  function parseNaturalQuery(text) {
+    const raw = String(text || '').trim();
+    const normalized = raw.toLowerCase();
+    if (normalized.length < 4) {
+      return { error: 'Describe a search with a magnitude, time, location, or limit.' };
+    }
+    const blocked = NATURAL_QUERY_BLOCKLIST.find(term => normalized.includes(term));
+    if (blocked) {
+      return { error: `Blocked unsafe request containing "${blocked}". This tool only supports read-only earthquake searches.` };
+    }
+    if (/[;]|--|\/\*|\*\/|\bunion\b|\bselect\s+.+\s+from\b|\bwhere\s+\w+\s*[=<>]/i.test(raw)) {
+      return { error: 'Blocked SQL-like input. Use plain search language such as "M5+ near Japan last 7 days".' };
+    }
+
+    const parsed = {
+      minMag: null,
+      maxMag: null,
+      lookbackHours: null,
+      limit: null,
+      useDates: false,
+      location: null,
+      notes: [],
+    };
+
+    const magPlus = normalized.match(/(?:m|mag(?:nitude)?\s*)(\d+(?:\.\d+)?)\s*(?:\+|and above|or higher|plus)/i);
+    const minMag = magPlus || normalized.match(/(?:above|over|greater than|at least|min(?:imum)?(?: magnitude)?|magnitude\s*(?:>=|>|over))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    const maxMag = normalized.match(/(?:below|under|less than|max(?:imum)?(?: magnitude)?|magnitude\s*(?:<=|<|under))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    const rangeMag = normalized.match(/(?:between|from)\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)\s*(?:and|to|-)\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    if (rangeMag) {
+      parsed.minMag = Number(rangeMag[1]);
+      parsed.maxMag = Number(rangeMag[2]);
+    } else {
+      if (minMag) parsed.minMag = Number(minMag[1]);
+      if (maxMag) parsed.maxMag = Number(maxMag[1]);
+    }
+
+    const lastTime = normalized.match(/last\s*(\d+)\s*(hour|hours|hr|hrs|day|days|week|weeks)/i);
+    if (lastTime) {
+      const amount = Number(lastTime[1]);
+      const unit = lastTime[2];
+      parsed.lookbackHours = unit.startsWith('week') ? amount * 168 : unit.startsWith('day') ? amount * 24 : amount;
+    } else if (normalized.includes('today') || normalized.includes('past day')) {
+      parsed.lookbackHours = 24;
+    } else if (normalized.includes('this week') || normalized.includes('past week')) {
+      parsed.lookbackHours = 168;
+    }
+
+    const limit = normalized.match(/(?:limit|top|first|max(?:imum)?|show)\s*(\d+)\b/i);
+    if (limit) parsed.limit = Number(limit[1]);
+
+    const nearMe = normalized.includes('near me') || normalized.includes('my location') || normalized.includes('nearby');
+    if (nearMe) {
+      parsed.location = { mode: 'geolocate', label: 'near your location' };
+    } else if (normalized.includes('worldwide') || normalized.includes('global')) {
+      parsed.location = { mode: 'none', label: 'worldwide' };
+    } else {
+      const found = NATURAL_LOCATIONS.find(item => item.terms.some(term => normalized.includes(term)));
+      if (found) parsed.location = { ...found, label: found.terms[0] };
+    }
+
+    const radius = normalized.match(/(?:within|radius|inside)\s*(\d+(?:\.\d+)?)\s*(?:km|kilometers|kilometres|mi|miles)/i);
+    if (radius && parsed.location) {
+      const value = Number(radius[1]);
+      parsed.location.radius = radius[0].includes('mi') ? Math.round(value * 1.60934) : value;
+    }
+
+    if (parsed.minMag != null && (!Number.isFinite(parsed.minMag) || parsed.minMag < 0 || parsed.minMag > 10)) return { error: 'Magnitude must be between 0 and 10.' };
+    if (parsed.maxMag != null && (!Number.isFinite(parsed.maxMag) || parsed.maxMag < 0 || parsed.maxMag > 10)) return { error: 'Magnitude must be between 0 and 10.' };
+    if (parsed.minMag != null && parsed.maxMag != null && parsed.minMag > parsed.maxMag) return { error: 'Minimum magnitude cannot be greater than maximum magnitude.' };
+    if (parsed.lookbackHours != null && (!Number.isFinite(parsed.lookbackHours) || parsed.lookbackHours < 1)) return { error: 'Time window must be at least 1 hour.' };
+    if (parsed.limit != null && (!Number.isFinite(parsed.limit) || parsed.limit < 1)) return { error: 'Limit must be a positive number.' };
+
+    if (parsed.minMag == null && parsed.maxMag == null && parsed.lookbackHours == null && parsed.limit == null && !parsed.location) {
+      return { error: 'I could not find a supported filter. Try mentioning magnitude, time, location, or limit.' };
+    }
+    return parsed;
+  }
+
+  function applyNaturalQuery() {
+    const parsed = parseNaturalQuery(customEls.naturalQuery?.value || '');
+    if (parsed.error) {
+      setNaturalStatus(parsed.error, true);
+      return;
+    }
+
+    if (parsed.minMag != null && customEls.minMag) customEls.minMag.value = String(parsed.minMag);
+    if (parsed.maxMag != null && customEls.maxMag) customEls.maxMag.value = String(parsed.maxMag);
+    if (customEls.minMag) customEls.minMag.dispatchEvent(new Event('input'));
+    if (customEls.maxMag) customEls.maxMag.dispatchEvent(new Event('input'));
+    if (parsed.lookbackHours != null && customEls.lookback) {
+      customEls.lookback.value = String(Math.min(168, Math.max(1, Math.round(parsed.lookbackHours))));
+      if (customEls.useDates) customEls.useDates.checked = false;
+      if (customEls.datesWrap) customEls.datesWrap.style.display = 'none';
+      customEls.lookback.dispatchEvent(new Event('input'));
+    }
+    if (parsed.limit != null && customEls.limit) {
+      customEls.limit.value = String(Math.min(2000, Math.max(10, Math.round(parsed.limit))));
+      customEls.limit.dispatchEvent(new Event('input'));
+    }
+    if (parsed.location && customEls.locationMode) {
+      customEls.locationMode.value = parsed.location.mode;
+      customEls.locationMode.dispatchEvent(new Event('change'));
+      if (parsed.location.mode === 'custom') {
+        if (customEls.lat) customEls.lat.value = String(parsed.location.lat);
+        if (customEls.lon) customEls.lon.value = String(parsed.location.lon);
+      }
+      if (parsed.location.radius && customEls.radius) customEls.radius.value = String(Math.round(parsed.location.radius));
+    }
+    const parts = [];
+    if (parsed.minMag != null || parsed.maxMag != null) parts.push(`M${parsed.minMag ?? 0}-${parsed.maxMag ?? 9}`);
+    if (parsed.lookbackHours != null) parts.push(`last ${Math.round(parsed.lookbackHours)}h`);
+    if (parsed.location) parts.push(parsed.location.label);
+    if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
+    setNaturalStatus(`Applied: ${parts.join(', ')}. Review, then run the query.`);
+    setCustomStatus('Natural-language filters applied. Click Run Query to search.');
+  }
+
   function initCustomBuilder() {
     if (!customEls.container) return;
     const syncMagBounds = () => {
@@ -2281,6 +2447,17 @@
     }
 
     setCustomStatus('Adjust the filters below, then click Run.');
+
+    if (customEls.naturalApply) {
+      customEls.naturalApply.addEventListener('click', applyNaturalQuery);
+    }
+    if (customEls.naturalQuery) {
+      customEls.naturalQuery.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+          applyNaturalQuery();
+        }
+      });
+    }
 
     if (customEls.runBtn) {
       customEls.runBtn.addEventListener('click', async () => {

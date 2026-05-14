@@ -637,6 +637,15 @@
           <h4>Custom Query Builder</h4>
           <p class="muted">Adjust the filters below and click Run to query the database.</p>
         </div>
+        <div class="nl-query-box">
+          <label for="naturalQuery">Describe your search</label>
+          <textarea id="naturalQuery" rows="3" placeholder="Example: show M5+ earthquakes near Japan from the last 7 days, limit 100"></textarea>
+          <p class="field-hint">Read-only search helper. It fills safe filters only and rejects SQL/admin commands.</p>
+          <div class="nl-query-actions">
+            <button id="naturalApply" class="btn-ghost" type="button">Apply to Builder</button>
+            <span id="naturalQueryStatus" class="muted"></span>
+          </div>
+        </div>
         <div class="qq-custom-grid">
 
           <div class="qq-field">
