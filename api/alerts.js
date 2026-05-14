@@ -9,7 +9,15 @@ function parseNumber(val) {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function parseLimit(val, fallback, max) {
+  const n = Math.floor(Number(val));
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, max);
+}
+
 module.exports = async (req, res) => {
+  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+
   if (!process.env.DATABASE_URL) {
     return res.status(500).json({ error: "DATABASE_URL not configured" });
   }
@@ -17,7 +25,7 @@ module.exports = async (req, res) => {
   const maxAgeMs = 14 * 24 * 60 * 60 * 1000;
   const cutoff = Date.now() - maxAgeMs;
 
-  const limitNum = Math.min(parseNumber(req.query.limit) || 50, 200);
+  const limitNum = parseLimit(req.query.limit, 50, 200);
   const thresholdNum = parseNumber(req.query.threshold);
 
   const params = [limitNum];

@@ -9,7 +9,15 @@ function parseNumber(val) {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function parseLimit(val, fallback, max) {
+  const n = Math.floor(Number(val));
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, max);
+}
+
 module.exports = async (req, res) => {
+  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+
   if (!process.env.DATABASE_URL) {
     return res.status(500).json({ error: "DATABASE_URL not configured" });
   }
@@ -47,7 +55,7 @@ module.exports = async (req, res) => {
     );
   }
 
-  const limitNum = Math.min(parseNumber(limit) || 200, 2000);
+  const limitNum = parseLimit(limit, 200, 2000);
   params.push(limitNum);
 
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";

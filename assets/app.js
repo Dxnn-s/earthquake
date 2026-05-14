@@ -112,8 +112,8 @@
     return output;
   }
 
-  function cleanRows(rows) {
-    return dedupeEvents(rows);
+  function cleanRows(rows, options = {}) {
+    return options.hideDuplicates === false ? (rows || []) : dedupeEvents(rows);
   }
 
   const els = {
@@ -487,7 +487,7 @@
     const region = state.region;
     let filtered = state.data.filter(d => d.mag >= minMag);
     if (region && region !== 'All') filtered = filtered.filter(d => d.region === region);
-    return cleanRows(filtered);
+    return cleanRows(filtered, { hideDuplicates: state.hideDuplicates });
   }
 
   function fmtTime(d) {
@@ -2907,7 +2907,6 @@
       });
       state.hideDuplicates = true;
       els.hideDuplicates.checked = true;
-      els.hideDuplicates.disabled = true;
     }
     if (els.eventDetailClose) {
       els.eventDetailClose.addEventListener('click', closeEventDetail);
