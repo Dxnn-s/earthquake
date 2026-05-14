@@ -2481,16 +2481,34 @@
   }
 
   function markerColor(mag) {
-    if (mag >= 7) return '#003d3d';
-    if (mag >= 6) return '#006161';
-    if (mag >= 5) return '#078c85';
+    if (mag >= 7) return '#002f2f';
+    if (mag >= 6) return '#005252';
+    if (mag >= 5) return '#00867d';
     if (mag >= 3) return '#2dd4bf';
-    return '#9ef2e0';
+    return '#b8fff2';
   }
 
   function markerRadius(mag) {
     const magnitude = Number.isFinite(Number(mag)) ? Math.max(0, Number(mag)) : 0;
-    return Math.max(5, Math.min(34, 4 + Math.pow(magnitude, 1.45) * 1.95));
+    return Math.max(6, Math.min(44, 4 + Math.pow(magnitude, 1.62) * 2.05));
+  }
+
+  function clusterTone(count) {
+    if (count >= 100) return { color: '#b91c1c', size: 54, tone: 'extreme' };
+    if (count >= 50) return { color: '#dc2626', size: 48, tone: 'high' };
+    if (count >= 25) return { color: '#f97316', size: 42, tone: 'elevated' };
+    if (count >= 10) return { color: '#f59e0b', size: 36, tone: 'moderate' };
+    return { color: '#facc15', size: 30, tone: 'low' };
+  }
+
+  function clusterIcon(cluster) {
+    const count = cluster.getChildCount();
+    const { color, size, tone } = clusterTone(count);
+    return L.divIcon({
+      html: `<span style="--cluster-color:${color};--cluster-size:${size}px;">${count}</span>`,
+      className: `quake-cluster quake-cluster-${tone}`,
+      iconSize: [size, size],
+    });
   }
 
   function formatHoursLabel(hours) {
@@ -2659,9 +2677,10 @@
       ? L.markerClusterGroup({
           chunkedLoading: true,
           disableClusteringAtZoom: 7,
-          maxClusterRadius: 44,
+          maxClusterRadius: 46,
           spiderfyOnMaxZoom: true,
           showCoverageOnHover: false,
+          iconCreateFunction: clusterIcon,
         }).addTo(state.map)
       : L.layerGroup().addTo(state.map);
     return state.map;
@@ -2696,9 +2715,9 @@
         radius,
         className: 'quake-marker',
         color: '#ffffff',
-        weight: mag >= 5 ? 2 : 1,
+        weight: mag >= 5 ? 2.5 : 1.5,
         fillColor: markerColor(mag),
-        fillOpacity: mag >= 5 ? 0.86 : 0.74,
+        fillOpacity: mag >= 5 ? 0.92 : 0.78,
       });
       marker.bindPopup(`
         <div class="quake-popup">
