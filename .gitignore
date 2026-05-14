@@ -13,5 +13,6 @@ data/
 node_modules/
 
 # OS/Editor noise
+.vscode/
 .DS_Store
 Thumbs.db
