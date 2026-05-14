@@ -39,16 +39,23 @@
 
   const THREE = window.THREE;
   const additiveBlending = THREE.AdditiveBlending || THREE.NormalBlending;
+  const LAND_DATA_VERSION = '20260514';
 
   async function loadLandData() {
-    try {
-      const res = await fetch('assets/ne-110m-land.geojson', { cache: 'force-cache' });
-      if (!res.ok) throw new Error(`Land data request failed: ${res.status}`);
-      return await res.json();
-    } catch (error) {
-      console.warn('Globe land data unavailable:', error);
-      return null;
+    const sources = [
+      `assets/ne-50m-land.geojson?v=${LAND_DATA_VERSION}`,
+      `assets/ne-110m-land.geojson?v=${LAND_DATA_VERSION}`,
+    ];
+    for (const source of sources) {
+      try {
+        const res = await fetch(source, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`Land data request failed: ${res.status}`);
+        return await res.json();
+      } catch (error) {
+        console.warn(`Globe land data unavailable from ${source}:`, error);
+      }
     }
+    return null;
   }
 
   const fallbackLandmasses = [
@@ -160,6 +167,20 @@
       ctx.closePath();
     }
 
+    function strokeRing(ring) {
+      ctx.beginPath();
+      ring.forEach((point, index) => {
+        const [x, y] = project(point);
+        const previous = ring[index - 1];
+        if (index === 0 || (previous && Math.abs(point[0] - previous[0]) > 180)) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+    }
+
     function drawPolygon(rings) {
       if (!Array.isArray(rings?.[0])) return;
       ctx.beginPath();
@@ -168,7 +189,7 @@
       ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(244, 247, 251, 0.42)';
       ctx.lineWidth = 1;
-      ctx.stroke();
+      rings.forEach(strokeRing);
     }
 
     (landData?.features || []).forEach(feature => {
@@ -529,7 +550,7 @@
 
   function formatDepth(row) {
     const depth = Number(row.depth);
-    return Number.isFinite(depth) ? `${depth.toFixed(1)} km deep` : 'Depth unknown';
+    return Number.isFinite(depth) ? `${depth.toFixed(1)} km deep` : '';
   }
 
   function escapeHtml(value) {
@@ -558,10 +579,11 @@
       return;
     }
 
-    hoverMarker.position.copy(hit.point);
+    hoverMarker.position.copy(group.worldToLocal(hit.point.clone()));
     hoverMarker.scale.setScalar(1.2 + Math.max(0, Number(row.best_mag ?? row.mag ?? 0)) * 0.08);
     const place = String(row.place || 'Unknown location');
-    tooltip.innerHTML = `<strong>${escapeHtml(formatMag(row))} ${escapeHtml(place)}</strong><span>${escapeHtml(formatDepth(row))}</span>`;
+    const depthLabel = formatDepth(row);
+    tooltip.innerHTML = `<strong>${escapeHtml(formatMag(row))} ${escapeHtml(place)}</strong>${depthLabel ? `<span>${escapeHtml(depthLabel)}</span>` : ''}`;
     tooltip.style.display = 'block';
     const left = Math.min(rect.width - 270, event.clientX - rect.left + 14);
     const top = Math.min(rect.height - 70, event.clientY - rect.top + 14);
