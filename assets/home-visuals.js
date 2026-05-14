@@ -151,8 +151,7 @@
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    function drawRing(ring) {
-      ctx.beginPath();
+    function traceRing(ring) {
       ring.forEach((point, index) => {
         const [x, y] = project(point);
         if (index === 0) ctx.moveTo(x, y);
@@ -163,7 +162,8 @@
 
     function drawPolygon(rings) {
       if (!Array.isArray(rings?.[0])) return;
-      rings.forEach(drawRing);
+      ctx.beginPath();
+      rings.forEach(traceRing);
       ctx.fillStyle = 'rgba(45, 212, 191, 0.3)';
       ctx.fill('evenodd');
       ctx.strokeStyle = 'rgba(244, 247, 251, 0.42)';
