@@ -467,7 +467,14 @@
   globeCanvas.addEventListener('pointerup', event => {
     const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
     if (moved < 6 && hoveredEvent?.v1_id) {
-      history.replaceState(null, '', `#event=${encodeURIComponent(hoveredEvent.v1_id)}`);
+      const params = new URLSearchParams({ event: hoveredEvent.v1_id });
+      const lat = Number(hoveredEvent.latitude);
+      const lon = Number(hoveredEvent.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        params.set('lat', lat.toFixed(5));
+        params.set('lon', lon.toFixed(5));
+      }
+      history.replaceState(null, '', `#${params.toString()}`);
       window.dispatchEvent(new Event('hashchange'));
     }
     stopDragging(event);

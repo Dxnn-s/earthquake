@@ -280,6 +280,7 @@
     chart: null,
     map: null,
     mapLayer: null,
+    mapFocusLayer: null,
     mapFitted: false,
     mapTimelineActive: false,
     mapTimelineIndex: 0,
@@ -512,6 +513,16 @@
     return params.get('event');
   }
 
+  function getEventLocationFromHash() {
+    const raw = window.location.hash.replace(/^#/, '');
+    const params = new URLSearchParams(raw);
+    const lat = Number(params.get('lat'));
+    const lon = Number(params.get('lon'));
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? { latitude: lat, longitude: lon }
+      : null;
+  }
+
   function eventSourceUrl(event) {
     const id = event?.sourceEventId || event?.v1_id;
     if (!id) return '';
@@ -523,9 +534,19 @@
 
   function findEventById(id) {
     if (!id) return null;
-    return (state.data || []).find(d => String(d.v1_id) === String(id)) ||
-      (quickState.rows || []).find(d => String(d.v1_id) === String(id)) ||
+    const matches = d => String(d.v1_id) === String(id) || String(d.sourceEventId) === String(id);
+    return (state.data || []).find(matches) ||
+      (quickState.rows || []).find(matches) ||
       null;
+  }
+
+  function findEventForHash(id) {
+    const event = findEventById(id);
+    if (event) return event;
+    const hashLocation = getEventLocationFromHash();
+    return hashLocation
+      ? { v1_id: id, place: 'Selected globe event', ...hashLocation }
+      : null;
   }
 
   function detailCell(label, value) {
@@ -560,12 +581,50 @@
     els.eventDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  function focusEventOnMap(event) {
+    const map = ensureMap();
+    if (!map || !event) return;
+    const lat = Number(event.latitude);
+    const lon = Number(event.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+    const applyFocus = () => {
+      map.invalidateSize();
+      if (state.mapFocusLayer) {
+        state.map.removeLayer(state.mapFocusLayer);
+        state.mapFocusLayer = null;
+      }
+      const mag = Number(event.mag);
+      const label = Number.isFinite(mag) ? `M ${mag.toFixed(1)}` : 'Selected event';
+      const marker = L.circleMarker([lat, lon], {
+        radius: 18,
+        className: 'quake-marker focused-quake-marker',
+        color: '#ffffff',
+        weight: 3,
+        fillColor: markerColor(Number.isFinite(mag) ? mag : 5),
+        fillOpacity: 0.92,
+      }).addTo(map);
+      marker.bindPopup(`
+        <div class="quake-popup">
+          <strong>${escapeHtml(label)} ${escapeHtml(event.place || 'Selected globe event')}</strong>
+          ${event.time ? `<div>${escapeHtml(fmtTime(event.time))}</div>` : ''}
+          <div>${escapeHtml(lat.toFixed(4))}, ${escapeHtml(lon.toFixed(4))}</div>
+        </div>
+      `).openPopup();
+      state.mapFocusLayer = marker;
+      map.flyTo([lat, lon], Math.max(map.getZoom(), 6), { animate: true, duration: 0.8 });
+    };
+
+    setTimeout(applyFocus, 120);
+  }
+
   function openEventDetail(id, updateHash = true) {
     state.activeEventId = id;
     const mapTab = document.querySelector('.tab-btn[data-tab="map"]');
     if (mapTab && !mapTab.classList.contains('active')) mapTab.click();
-    const event = findEventById(id);
+    const event = findEventForHash(id);
     renderEventDetail(event);
+    focusEventOnMap(event);
     if (updateHash && id) {
       history.replaceState(null, '', `#event=${encodeURIComponent(id)}`);
     }
@@ -574,6 +633,10 @@
   function closeEventDetail() {
     state.activeEventId = null;
     if (els.eventDetail) els.eventDetail.style.display = 'none';
+    if (state.map && state.mapFocusLayer) {
+      state.map.removeLayer(state.mapFocusLayer);
+      state.mapFocusLayer = null;
+    }
     if (window.location.hash.startsWith('#event=')) {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -1092,6 +1155,15 @@
       btn.setAttribute('aria-selected', btn.classList.contains('active') ? 'true' : 'false');
       btn.addEventListener('click', () => activate(btn.dataset.tab));
     });
+    window.addEventListener('hashchange', () => {
+      const id = getEventIdFromHash();
+      if (id) openEventDetail(id, false);
+      else closeEventDetail();
+    });
+    const initialEventId = getEventIdFromHash();
+    if (initialEventId) {
+      setTimeout(() => openEventDetail(initialEventId, false), 0);
+    }
   }
 
   function pct(value) {
@@ -2628,7 +2700,7 @@
           <strong>M ${Number.isFinite(mag) ? mag.toFixed(1) : '?'} ${escapeHtml(d.place || 'Unknown location')}</strong>
           <div>${escapeHtml(fmtTime(d.time))}</div>
           <div>Depth: ${Number.isFinite(Number(d.depth)) ? `${Number(d.depth).toFixed(1)} km` : '?'}</div>
-          ${d.v1_id ? `<a href="#event=${encodeURIComponent(d.v1_id)}">Open details</a>` : ''}
+          ${d.v1_id ? `<a href="#event=${encodeURIComponent(d.v1_id)}&lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(lon.toFixed(5))}">Open details</a>` : ''}
         </div>
       `);
       marker.addTo(state.mapLayer);
@@ -2691,7 +2763,7 @@
     chart.update();
     updateSummary(filtered);
     updateMap(filtered);
-    if (state.activeEventId) renderEventDetail(findEventById(state.activeEventId));
+    if (state.activeEventId) renderEventDetail(findEventForHash(state.activeEventId));
   }
 
   function applyEmbedParams() {
@@ -2808,11 +2880,6 @@
     if (els.eventDetailClose) {
       els.eventDetailClose.addEventListener('click', closeEventDetail);
     }
-    window.addEventListener('hashchange', () => {
-      const id = getEventIdFromHash();
-      if (id) openEventDetail(id, false);
-      else closeEventDetail();
-    });
   }
 
   async function loadDataFromAPI() {
