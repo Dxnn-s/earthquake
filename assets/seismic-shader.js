@@ -89,19 +89,23 @@
       float pointerPulse = smoothstep(0.42, 0.0, distance(warped, pointer)) * 0.42;
       float energy = clamp(contours * 0.58 + fineContours + ripple * 0.85 + pointerPulse, 0.0, 1.0);
 
-      vec3 darkA = mix(vec3(0.035, 0.055, 0.075), vec3(0.83, 0.89, 0.92), u_light);
-      vec3 darkB = mix(vec3(0.02, 0.025, 0.03), vec3(0.96, 0.98, 1.0), u_light);
-      vec3 teal = mix(vec3(0.06, 0.78, 0.68), vec3(0.03, 0.48, 0.42), u_light);
-      vec3 amber = mix(vec3(0.96, 0.52, 0.08), vec3(0.72, 0.28, 0.02), u_light);
+      vec3 darkA = mix(vec3(0.035, 0.055, 0.075), vec3(0.82, 0.93, 0.94), u_light);
+      vec3 darkB = mix(vec3(0.02, 0.025, 0.03), vec3(0.98, 0.99, 0.97), u_light);
+      vec3 teal = mix(vec3(0.06, 0.78, 0.68), vec3(0.0, 0.46, 0.42), u_light);
+      vec3 amber = mix(vec3(0.96, 0.52, 0.08), vec3(0.86, 0.34, 0.04), u_light);
+      vec3 ink = mix(vec3(0.0), vec3(0.08, 0.16, 0.2), u_light);
 
       float vignette = smoothstep(1.35, 0.24, length(p));
       float glow = smoothstep(0.18, 0.86, terrain);
+      float lightEnergy = mix(1.0, 0.5, u_light);
+      float lightRipple = mix(1.0, 0.18, u_light);
       vec3 color = mix(darkB, darkA, vignette);
-      color += teal * energy * (0.46 + glow * 0.32);
-      color += amber * ripple * 0.42;
-      color += teal * pointerPulse * 0.38;
+      color += teal * energy * (0.46 + glow * 0.32) * lightEnergy;
+      color += amber * ripple * 0.42 * lightRipple;
+      color += teal * pointerPulse * 0.38 * lightEnergy;
+      color -= ink * fineContours * 0.05;
 
-      float alpha = mix(0.52, 0.32, u_light);
+      float alpha = mix(0.52, 0.28, u_light);
       alpha *= smoothstep(1.55, 0.2, length(p));
       gl_FragColor = vec4(color, alpha);
     }
