@@ -8,7 +8,7 @@
   const geoLayer = L.geoJSON(null, {
     pointToLayer: (feature, latlng) => {
       const mag = feature?.properties?.best_mag ?? 0;
-      const radius = Math.max(6, mag * 3);
+      const radius = markerRadius(mag);
       const color = mag >= 6 ? "#f97316" : mag >= 5 ? "#fbbf24" : "#60a5fa";
       return L.circleMarker(latlng, {
         radius,
@@ -27,6 +27,19 @@
       );
     },
   }).addTo(map);
+
+  function markerRadius(mag) {
+    const magnitude = Number.isFinite(Number(mag)) ? Math.max(0, Number(mag)) : 0;
+    const minMag = 2;
+    const maxMag = 7.5;
+    const minRadius = 5;
+    const maxRadius = 46;
+    const clampedMag = Math.min(maxMag, Math.max(minMag, magnitude));
+    const energy = Math.pow(10, 1.5 * (clampedMag - minMag));
+    const maxEnergy = Math.pow(10, 1.5 * (maxMag - minMag));
+    const scaled = Math.pow((energy - 1) / (maxEnergy - 1), 0.12);
+    return minRadius + (maxRadius - minRadius) * scaled;
+  }
 
   const state = {
     hours: 24,

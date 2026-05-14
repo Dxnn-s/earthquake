@@ -2490,7 +2490,15 @@
 
   function markerRadius(mag) {
     const magnitude = Number.isFinite(Number(mag)) ? Math.max(0, Number(mag)) : 0;
-    return Math.max(6, Math.min(44, 4 + Math.pow(magnitude, 1.62) * 2.05));
+    const minMag = 2;
+    const maxMag = 7.5;
+    const minRadius = 5;
+    const maxRadius = 46;
+    const clampedMag = Math.min(maxMag, Math.max(minMag, magnitude));
+    const energy = Math.pow(10, 1.5 * (clampedMag - minMag));
+    const maxEnergy = Math.pow(10, 1.5 * (maxMag - minMag));
+    const scaled = Math.pow((energy - 1) / (maxEnergy - 1), 0.12);
+    return minRadius + (maxRadius - minRadius) * scaled;
   }
 
   function clusterTone(count) {
