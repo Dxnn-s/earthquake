@@ -263,6 +263,13 @@
         <h3>Map View</h3>
         <span id="mapStatus" class="muted"></span>
       </div>
+      <div class="map-legend" aria-label="Earthquake marker scale">
+        <span><i style="--legend-color:#9ef2e0;--legend-size:8px;"></i>&lt;M3</span>
+        <span><i style="--legend-color:#2dd4bf;--legend-size:11px;"></i>M3-4.9</span>
+        <span><i style="--legend-color:#078c85;--legend-size:15px;"></i>M5-5.9</span>
+        <span><i style="--legend-color:#006161;--legend-size:20px;"></i>M6-6.9</span>
+        <span><i style="--legend-color:#003d3d;--legend-size:25px;"></i>M7+</span>
+      </div>
       <div class="map-controls">
         <div class="map-window-control">
           <label for="mapWindowSlider">Map Timeframe</label>
@@ -843,7 +850,7 @@
     <footer class="app-footer"></footer>
 
     <script src="assets/seismic-shader.js?v=20260513-light-field-v3"></script>
-    <script src="assets/home-visuals.js?v=20260514-50m-land-hover"></script>
-    <script src="assets/app.js?v=20260513-map-focus"></script>
+    <script src="assets/home-visuals.js?v=20260514-mag-scale"></script>
+    <script src="assets/app.js?v=20260514-mag-scale"></script>
   </body>
   </html>

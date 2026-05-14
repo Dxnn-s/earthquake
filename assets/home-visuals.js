@@ -387,12 +387,33 @@
   }
 
   const eventGeometry = new THREE.BufferGeometry();
-  const eventMaterial = new THREE.PointsMaterial({
-    color: 0x2dd4bf,
-    size: 0.07,
+  const eventMaterial = new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float a_size;
+      attribute vec3 a_color;
+      varying vec3 v_color;
+      void main() {
+        v_color = a_color;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = a_size * (5.2 / -mvPosition.z);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      varying vec3 v_color;
+      void main() {
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float d = dot(p, p);
+        if (d > 1.0) discard;
+        float core = smoothstep(0.72, 0.0, d);
+        float edge = smoothstep(1.0, 0.42, d) * 0.42;
+        gl_FragColor = vec4(v_color, core + edge);
+      }
+    `,
     transparent: true,
-    opacity: 0.95,
     depthWrite: false,
+    blending: additiveBlending,
   });
   const events = new THREE.Points(eventGeometry, eventMaterial);
   group.add(events);
@@ -407,8 +428,33 @@
   const pulseGroup = new THREE.Group();
   group.add(pulseGroup);
   const pulseAxis = new THREE.Vector3(0, 0, 1);
-  const pulseGeometry = new THREE.RingGeometry(0.055, 0.065, 40);
+  const pulseGeometry = new THREE.RingGeometry(0.065, 0.078, 48);
   const pulseRings = [];
+
+  function eventMagnitude(row) {
+    const mag = Number(row.best_mag ?? row.mag ?? 2.5);
+    return Number.isFinite(mag) ? Math.max(0, mag) : 2.5;
+  }
+
+  function globeEventSize(mag) {
+    return 6 + Math.pow(Math.max(0, mag), 1.38) * 1.35;
+  }
+
+  function eventColorComponents(mag) {
+    if (mag >= 7) return [0, 0.24, 0.24];
+    if (mag >= 6) return [0, 0.38, 0.38];
+    if (mag >= 5) return [0.02, 0.55, 0.52];
+    if (mag >= 3) return [0.18, 0.78, 0.72];
+    return [0.62, 0.95, 0.88];
+  }
+
+  function eventColorHex(mag) {
+    if (mag >= 7) return 0x003d3d;
+    if (mag >= 6) return 0x006161;
+    if (mag >= 5) return 0x078c85;
+    if (mag >= 3) return 0x2dd4bf;
+    return 0x9ef2e0;
+  }
 
   function clearPulseRings() {
     pulseRings.forEach(ring => {
@@ -419,10 +465,10 @@
   }
 
   function addPulseRing(row, index) {
-    const mag = Math.max(0, Number(row.best_mag ?? row.mag ?? 2.5));
-    const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.825 + mag * 0.012);
+    const mag = eventMagnitude(row);
+    const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.835 + mag * 0.016);
     const material = new THREE.MeshBasicMaterial({
-      color: mag >= 5 ? 0xf59e0b : 0x2dd4bf,
+      color: eventColorHex(mag),
       transparent: true,
       opacity: 0.34,
       side: THREE.DoubleSide,
@@ -433,9 +479,9 @@
     ring.position.copy(point);
     ring.quaternion.setFromUnitVectors(pulseAxis, point.clone().normalize());
     ring.userData = {
-      base: 1.4 + mag * 0.12,
+      base: 1.5 + Math.pow(mag, 1.35) * 0.12,
       phase: index * 0.27,
-      strength: Math.min(1, 0.48 + mag * 0.08),
+      strength: Math.min(1, 0.44 + mag * 0.1),
     };
     pulseGroup.add(ring);
     pulseRings.push(ring);
@@ -593,20 +639,28 @@
 
   function updateEventPoints(rows) {
     const positions = [];
+    const sizes = [];
+    const colors = [];
     const sorted = (rows || [])
       .filter(row => Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)))
       .slice(0, 180);
     plottedEvents = sorted;
     clearPulseRings();
     sorted.forEach(row => {
-      const mag = Math.max(0, Number(row.best_mag ?? row.mag ?? 2.5));
-      const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.78 + mag * 0.012);
+      const mag = eventMagnitude(row);
+      const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.79 + mag * 0.016);
+      const color = eventColorComponents(mag);
       positions.push(point.x, point.y, point.z);
+      sizes.push(globeEventSize(mag));
+      colors.push(color[0], color[1], color[2]);
     });
     sorted
-      .slice(0, 28)
+      .filter(row => eventMagnitude(row) >= 3)
+      .slice(0, 38)
       .forEach(addPulseRing);
     eventGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    eventGeometry.setAttribute('a_size', new THREE.Float32BufferAttribute(sizes, 1));
+    eventGeometry.setAttribute('a_color', new THREE.Float32BufferAttribute(colors, 3));
     eventGeometry.computeBoundingSphere();
     if (signalCount) signalCount.textContent = `${sorted.length} plotted`;
     if (signalMeta) signalMeta.textContent = sorted.length ? 'Recent mappable events on the live globe.' : 'No recent mappable events found.';

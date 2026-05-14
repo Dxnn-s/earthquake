@@ -2481,11 +2481,16 @@
   }
 
   function markerColor(mag) {
-    if (mag >= 7) return '#dc2626';
-    if (mag >= 6) return '#ea580c';
-    if (mag >= 5) return '#f59e0b';
+    if (mag >= 7) return '#003d3d';
+    if (mag >= 6) return '#006161';
+    if (mag >= 5) return '#078c85';
     if (mag >= 3) return '#2dd4bf';
-    return '#10b981';
+    return '#9ef2e0';
+  }
+
+  function markerRadius(mag) {
+    const magnitude = Number.isFinite(Number(mag)) ? Math.max(0, Number(mag)) : 0;
+    return Math.max(5, Math.min(34, 4 + Math.pow(magnitude, 1.45) * 1.95));
   }
 
   function formatHoursLabel(hours) {
@@ -2686,14 +2691,14 @@
       const lat = Number(d.latitude);
       const lon = Number(d.longitude);
       const mag = Number.isFinite(Number(d.mag)) ? Number(d.mag) : 0;
-      const radius = Math.max(6, Math.min(22, 5 + mag * 2));
+      const radius = markerRadius(mag);
       const marker = L.circleMarker([lat, lon], {
         radius,
         className: 'quake-marker',
         color: '#ffffff',
-        weight: 1,
+        weight: mag >= 5 ? 2 : 1,
         fillColor: markerColor(mag),
-        fillOpacity: 0.78,
+        fillOpacity: mag >= 5 ? 0.86 : 0.74,
       });
       marker.bindPopup(`
         <div class="quake-popup">
