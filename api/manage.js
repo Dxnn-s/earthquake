@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { getPool } = require("../lib/db");
+const { getBaseUrl } = require("../lib/http");
 const { actionEmailHtml, sendMail } = require("../lib/mailer");
 const {
   clearSessionCookie,
@@ -29,7 +30,7 @@ function escapeHtml(value) {
 }
 
 function baseUrl(req) {
-  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+  return getBaseUrl(req);
 }
 
 function cleanPhone(value) {

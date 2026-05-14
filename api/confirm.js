@@ -1,8 +1,9 @@
 const { getPool } = require("../lib/db");
+const { getBaseUrl } = require("../lib/http");
 const { statusPage } = require("../lib/page");
 
 function baseUrl(req) {
-  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+  return getBaseUrl(req);
 }
 
 module.exports = async (req, res) => {

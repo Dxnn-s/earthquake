@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { getPool } = require("../lib/db");
+const { getBaseUrl } = require("../lib/http");
 const { actionEmailHtml, sendMail } = require("../lib/mailer");
 const { ensureAuthSchema, getSessionUser } = require("../lib/auth");
 
@@ -30,7 +31,7 @@ function smsGateway(phoneE164, carrier) {
 }
 
 function baseUrl(req) {
-  return process.env.PUBLIC_BASE_URL || `https://${req.headers.host}`;
+  return getBaseUrl(req);
 }
 
 function isValidEmail(email) {

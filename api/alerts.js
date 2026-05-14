@@ -2,18 +2,7 @@
 // Requires env var DATABASE_URL (pooled, sslmode=require recommended).
 
 const { getPool } = require("../lib/db");
-
-function parseNumber(val) {
-  if (val === undefined) return undefined;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : undefined;
-}
-
-function parseLimit(val, fallback, max) {
-  const n = Math.floor(Number(val));
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.min(n, max);
-}
+const { parseLimit, parseNumber } = require("../lib/http");
 
 module.exports = async (req, res) => {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
