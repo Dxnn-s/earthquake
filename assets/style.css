@@ -437,6 +437,21 @@ body::before {
 .freshness.stale {
   color: var(--warning);
 }
+.data-source {
+  margin-top: 4px !important;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+.data-source[data-tone="ok"] {
+  color: var(--ok);
+}
+.data-source[data-tone="warn"] {
+  color: var(--warning);
+}
+.data-source[data-tone="error"] {
+  color: var(--danger);
+}
 
 .dashboard-tabs {
   position: sticky;

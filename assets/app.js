@@ -123,6 +123,7 @@
     chartCanvas: document.getElementById('chart'),
     status: document.getElementById('status'),
     freshness: document.getElementById('dataFreshness'),
+    dataSource: document.getElementById('dataSource'),
     map: document.getElementById('earthquakeMap'),
     mapStatus: document.getElementById('mapStatus'),
     mapWindowSlider: document.getElementById('mapWindowSlider'),
@@ -305,6 +306,12 @@
 
   function setStatus(msg) {
     if (els.status) els.status.textContent = msg || '';
+  }
+
+  function setDataSource(label, tone = 'neutral') {
+    if (!els.dataSource) return;
+    els.dataSource.textContent = label ? `Source: ${label}` : '';
+    els.dataSource.dataset.tone = tone;
   }
 
   function extractRegion(place) {
@@ -2974,20 +2981,24 @@
       // The bundled CSV is only a final offline fallback because it can be stale.
       try {
         state.data = await loadDataFromAPI();
+        setDataSource('database', 'ok');
         setStatus('Loaded from database');
       } catch (apiErr) {
         console.log('API unavailable, trying V1 CSV', apiErr);
         try {
           state.data = await loadDataFromCSV();
+          setDataSource('cleaned CSV fallback', 'warn');
           setStatus('Loaded from cleaned CSV (API unavailable)');
         } catch (v1CsvErr) {
           console.log('V1 CSV unavailable, trying live USGS feed', v1CsvErr);
           try {
             state.data = await loadDataFromUSGSFeed();
+            setDataSource('live USGS feed', 'ok');
             setStatus('Loaded from live USGS feed');
           } catch (usgsErr) {
             console.log('Live USGS feed unavailable, trying bundled CSV', usgsErr);
             state.data = await loadDataFromLegacyCSV();
+            setDataSource('bundled sample CSV', 'warn');
             setStatus('Loaded from bundled sample CSV; live sources unavailable');
           }
         }
@@ -3019,6 +3030,7 @@
       if (hashEventId) openEventDetail(hashEventId, false);
     } catch (err) {
       console.error(err);
+      setDataSource('unavailable', 'error');
       setStatus('Failed to load data: ' + err.message);
     }
   }
