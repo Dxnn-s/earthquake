@@ -151,6 +151,7 @@
     mapTimeSlider: document.getElementById('mapTimeSlider'),
     mapTimeDisplay: document.getElementById('mapTimeDisplay'),
     mapShowAll: document.getElementById('mapShowAll'),
+    mapShape: document.getElementById('mapShape'),
     regionalRiskGrid: document.getElementById('regionalRiskGrid'),
     summaryCount: document.getElementById('summaryCount'),
     summaryStrongest: document.getElementById('summaryStrongest'),
@@ -298,7 +299,21 @@
     customEls.naturalStatus = customEls.container.querySelector('#naturalQueryStatus');
     customEls.runBtn = customEls.container.querySelector('#customRun');
     customEls.status = customEls.container.querySelector('#customStatus');
+    customEls.mapContainer = customEls.container.querySelector('#builderMap');
+    customEls.shapeStatus = customEls.container.querySelector('#builderShapeStatus');
+    customEls.clearShape = customEls.container.querySelector('#builderClearShape');
+    customEls.toolButtons = Array.from(customEls.container.querySelectorAll('.builder-tool'));
   }
+
+  const builderMapState = {
+    map: null,
+    layer: null,
+    activeTool: null,
+    shape: null, // { type: 'circle'|'rectangle'|'polygon', ... }
+    polygonPoints: [],
+    polygonPreview: null,
+    rectangleAnchor: null,
+  };
 
   const state = {
     data: [],
@@ -319,6 +334,7 @@
     baseSaved: false,
     activeQueryLabel: null,
     hideDuplicates: false,
+    markerShape: (typeof localStorage !== 'undefined' && localStorage.getItem('eq-marker-shape')) || 'circle',
     lastPrediction: null,
     analysisTrendChart: null,
     analysisMagChart: null,
@@ -590,6 +606,128 @@
     return `<div class="event-detail-cell"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value ?? '-')}</strong></div>`;
   }
 
+  function aftershockRadiusKm(mag) {
+    // Wells & Coppersmith-ish: rupture length grows ~10^(0.5*(M-4)) km, scaled gently.
+    if (!Number.isFinite(mag)) return 50;
+    return Math.min(400, Math.max(30, 10 * Math.pow(10, 0.5 * (mag - 4))));
+  }
+
+  function aftershockWindowHours(mag) {
+    // Omori-style decay practical window — 7d for M5, scaling up; cap at 60d.
+    if (!Number.isFinite(mag)) return 168;
+    return Math.min(60 * 24, 24 * Math.pow(2, Math.max(0, mag - 4)));
+  }
+
+  function eventDistanceKm(a, b) {
+    if (!Number.isFinite(Number(a?.latitude)) || !Number.isFinite(Number(a?.longitude))) return Infinity;
+    if (!Number.isFinite(Number(b?.latitude)) || !Number.isFinite(Number(b?.longitude))) return Infinity;
+    const toRad = (v) => Number(v) * Math.PI / 180;
+    const lat1 = toRad(a.latitude);
+    const lat2 = toRad(b.latitude);
+    const dlat = toRad(b.latitude - a.latitude);
+    const dlon = toRad(b.longitude - a.longitude);
+    const h = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function computeAftershocks(event, allRows) {
+    const mag = Number(event?.mag);
+    if (!event?.time || !Number.isFinite(mag) || mag < 4.5) return null;
+    const radiusKm = aftershockRadiusKm(mag);
+    const windowMs = aftershockWindowHours(mag) * 3600 * 1000;
+    const endTime = new Date(event.time.getTime() + windowMs);
+    const aftershocks = [];
+    (allRows || []).forEach(row => {
+      if (!row || row === event) return;
+      if (!row.time || row.time <= event.time || row.time > endTime) return;
+      if (!Number.isFinite(Number(row.mag))) return;
+      if (Number(row.mag) >= mag) return; // exclude same-or-larger (not aftershocks)
+      const distance = eventDistanceKm(event, row);
+      if (!Number.isFinite(distance) || distance > radiusKm) return;
+      aftershocks.push({ ...row, distance });
+    });
+    aftershocks.sort((a, b) => b.time - a.time);
+    const bands = { m5: 0, m4: 0, m3: 0, m2: 0, lower: 0 };
+    let strongest = null;
+    aftershocks.forEach(a => {
+      const m = Number(a.mag);
+      if (m >= 5) bands.m5 += 1;
+      else if (m >= 4) bands.m4 += 1;
+      else if (m >= 3) bands.m3 += 1;
+      else if (m >= 2) bands.m2 += 1;
+      else bands.lower += 1;
+      if (!strongest || m > Number(strongest.mag)) strongest = a;
+    });
+    return {
+      count: aftershocks.length,
+      strongest,
+      bands,
+      radiusKm,
+      windowHours: aftershockWindowHours(mag),
+      events: aftershocks.slice(0, 6),
+    };
+  }
+
+  function detailDataLag(event) {
+    if (!event?.time) return '';
+    if (!event.lastUpdated || Number.isNaN(event.lastUpdated.getTime())) return 'No revision recorded.';
+    const ms = event.lastUpdated.getTime() - event.time.getTime();
+    if (ms <= 60 * 1000) return 'No revision recorded.';
+    const hours = ms / 3600000;
+    if (hours < 24) return `Revised ${hours.toFixed(1)}h after first reported`;
+    return `Revised ${(hours / 24).toFixed(1)}d after first reported`;
+  }
+
+  function renderAftershockPanel(event) {
+    const allRows = Array.isArray(state.data) ? state.data : [];
+    const summary = computeAftershocks(event, allRows);
+    const lag = detailDataLag(event);
+    if (!summary) {
+      return `
+        <div class="aftershock-panel">
+          <div class="aftershock-head">
+            <strong>Aftershock & revision history</strong>
+            <span class="muted">M&lt;4.5 — not classified as mainshock.</span>
+          </div>
+          <div class="muted">${escapeHtml(lag)}</div>
+        </div>
+      `;
+    }
+    const radiusTxt = `${summary.radiusKm.toFixed(0)} km`;
+    const windowTxt = summary.windowHours >= 48 ? `${(summary.windowHours / 24).toFixed(1)}d` : `${summary.windowHours.toFixed(0)}h`;
+    const bands = summary.bands;
+    const strongestMag = summary.strongest ? Number(summary.strongest.mag) : null;
+    const bandRow = [
+      bands.m5 ? `<span class="aftershock-pill m5">${bands.m5} × M5+</span>` : '',
+      bands.m4 ? `<span class="aftershock-pill m4">${bands.m4} × M4-4.9</span>` : '',
+      bands.m3 ? `<span class="aftershock-pill m3">${bands.m3} × M3-3.9</span>` : '',
+      bands.m2 ? `<span class="aftershock-pill m2">${bands.m2} × M2-2.9</span>` : '',
+      bands.lower ? `<span class="aftershock-pill">${bands.lower} × &lt;M2</span>` : '',
+    ].filter(Boolean).join('');
+    const list = summary.events.map(a => {
+      const m = Number(a.mag);
+      return `<li><strong>M ${Number.isFinite(m) ? m.toFixed(1) : '?'}</strong> ${escapeHtml(a.place || '')} <span class="muted">${escapeHtml(fmtTime(a.time))} · ${a.distance.toFixed(0)} km</span></li>`;
+    }).join('');
+    return `
+      <div class="aftershock-panel">
+        <div class="aftershock-head">
+          <strong>Aftershock & revision history</strong>
+          <span class="muted">Within ${radiusTxt} of mainshock, ${windowTxt} after origin.</span>
+        </div>
+        <div class="aftershock-summary">
+          <div class="aftershock-count">
+            <span class="summary-label">Aftershocks in loaded data</span>
+            <strong>${summary.count}</strong>
+          </div>
+          <div class="aftershock-bands">${bandRow || '<span class="muted">None detected in current data window.</span>'}</div>
+        </div>
+        ${summary.strongest ? `<div class="muted">Strongest aftershock so far: M ${Number.isFinite(strongestMag) ? strongestMag.toFixed(1) : '?'} ${escapeHtml(summary.strongest.place || '')} at ${escapeHtml(fmtTime(summary.strongest.time))}.</div>` : ''}
+        ${list ? `<ul class="aftershock-list">${list}</ul>` : ''}
+        <div class="muted aftershock-lag">${escapeHtml(lag)}. USGS revises earthquake data days or weeks after first report — counts may grow as new events stream in.</div>
+      </div>
+    `;
+  }
+
   function renderEventDetail(event) {
     if (!els.eventDetail || !els.eventDetailGrid || !els.eventDetailTitle) return;
     if (!event) {
@@ -613,7 +751,7 @@
       detailCell('Longitude', Number.isFinite(Number(event.longitude)) ? Number(event.longitude).toFixed(4) : '-'),
       detailCell('Region', event.region || '-'),
       detailCell('ID', event.v1_id || '-'),
-    ].join('');
+    ].join('') + renderAftershockPanel(event);
     els.eventDetail.style.display = 'block';
     els.eventDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -633,12 +771,10 @@
       }
       const mag = Number(event.mag);
       const label = Number.isFinite(mag) ? `M ${mag.toFixed(1)}` : 'Selected event';
-      const marker = L.circleMarker([lat, lon], {
+      const marker = createQuakeMarker(lat, lon, Number.isFinite(mag) ? mag : 5, {
         radius: 18,
         className: 'quake-marker focused-quake-marker',
-        color: '#ffffff',
-        weight: 3,
-        fillColor: markerColor(Number.isFinite(mag) ? mag : 5),
+        strokeWidth: 3,
         fillOpacity: 0.92,
       }).addTo(map);
       marker.bindPopup(`
@@ -2238,17 +2374,64 @@
   }
 
   const NATURAL_LOCATIONS = [
-    { terms: ['japan', 'tokyo'], mode: 'apac', radius: 1200 },
-    { terms: ['california', 'los angeles', 'san francisco'], mode: 'custom', lat: 36.7783, lon: -119.4179, radius: 900 },
+    { terms: ['japan', 'tokyo', 'osaka', 'kyoto'], mode: 'apac', radius: 1200 },
+    { terms: ['california', 'los angeles', 'san francisco', 'san diego', 'sacramento'], mode: 'custom', lat: 36.7783, lon: -119.4179, radius: 900 },
     { terms: ['alaska', 'anchorage'], mode: 'custom', lat: 64.2008, lon: -149.4937, radius: 1400 },
-    { terms: ['hawaii'], mode: 'custom', lat: 19.8968, lon: -155.5828, radius: 700 },
-    { terms: ['north america', 'usa', 'united states', 'us '], mode: 'na', radius: 3500 },
-    { terms: ['chile'], mode: 'custom', lat: -35.6751, lon: -71.5430, radius: 1600 },
-    { terms: ['indonesia'], mode: 'custom', lat: -2.5489, lon: 118.0149, radius: 1800 },
-    { terms: ['new zealand'], mode: 'custom', lat: -40.9006, lon: 174.8860, radius: 1000 },
-    { terms: ['turkey', 'turkiye'], mode: 'custom', lat: 38.9637, lon: 35.2433, radius: 900 },
-    { terms: ['mexico'], mode: 'custom', lat: 23.6345, lon: -102.5528, radius: 1300 },
+    { terms: ['hawaii', 'honolulu', 'big island'], mode: 'custom', lat: 19.8968, lon: -155.5828, radius: 700 },
+    { terms: ['north america', 'usa', 'united states', 'us ', 'america'], mode: 'na', radius: 3500 },
+    { terms: ['chile', 'santiago'], mode: 'custom', lat: -35.6751, lon: -71.5430, radius: 1600 },
+    { terms: ['indonesia', 'jakarta', 'sumatra', 'java'], mode: 'custom', lat: -2.5489, lon: 118.0149, radius: 1800 },
+    { terms: ['new zealand', 'wellington', 'auckland'], mode: 'custom', lat: -40.9006, lon: 174.8860, radius: 1000 },
+    { terms: ['turkey', 'turkiye', 'istanbul', 'ankara'], mode: 'custom', lat: 38.9637, lon: 35.2433, radius: 900 },
+    { terms: ['mexico', 'mexico city'], mode: 'custom', lat: 23.6345, lon: -102.5528, radius: 1300 },
+    { terms: ['philippines', 'manila', 'luzon'], mode: 'custom', lat: 12.8797, lon: 121.7740, radius: 1100 },
+    { terms: ['taiwan', 'taipei'], mode: 'custom', lat: 23.6978, lon: 120.9605, radius: 500 },
+    { terms: ['italy', 'rome', 'sicily'], mode: 'custom', lat: 41.8719, lon: 12.5674, radius: 700 },
+    { terms: ['greece', 'athens'], mode: 'custom', lat: 39.0742, lon: 21.8243, radius: 600 },
+    { terms: ['iceland', 'reykjavik'], mode: 'custom', lat: 64.9631, lon: -19.0208, radius: 400 },
+    { terms: ['nepal', 'kathmandu', 'himalaya'], mode: 'custom', lat: 28.3949, lon: 84.1240, radius: 700 },
+    { terms: ['peru', 'lima'], mode: 'custom', lat: -9.1899, lon: -75.0152, radius: 1100 },
+    { terms: ['ecuador', 'quito'], mode: 'custom', lat: -1.8312, lon: -78.1834, radius: 600 },
+    { terms: ['china', 'sichuan', 'tibet'], mode: 'custom', lat: 35.8617, lon: 104.1954, radius: 2000 },
+    { terms: ['iran', 'tehran'], mode: 'custom', lat: 32.4279, lon: 53.6880, radius: 1200 },
+    { terms: ['afghanistan', 'kabul'], mode: 'custom', lat: 33.9391, lon: 67.7100, radius: 900 },
+    { terms: ['pakistan', 'karachi', 'islamabad'], mode: 'custom', lat: 30.3753, lon: 69.3451, radius: 1100 },
+    { terms: ['caribbean', 'puerto rico', 'haiti', 'dominican republic'], mode: 'custom', lat: 18.7357, lon: -70.1627, radius: 900 },
+    { terms: ['ring of fire'], mode: 'custom', lat: 0, lon: 180, radius: 9000 },
+    { terms: ['pacific'], mode: 'custom', lat: 0, lon: -160, radius: 6000 },
+    { terms: ['mediterranean'], mode: 'custom', lat: 38, lon: 17, radius: 1500 },
+    { terms: ['atlantic'], mode: 'custom', lat: 20, lon: -40, radius: 4000 },
   ];
+
+  const NATURAL_MONTHS = {
+    jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+    may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+  };
+
+  function parseNaturalDate(token, year) {
+    // Accepts "2026-05-01", "may 1 2026", "may 1", "5/1/2026", "5/1"
+    const iso = token.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (iso) {
+      const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const slash = token.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+    if (slash) {
+      const y = slash[3] ? Number(slash[3].length === 2 ? '20' + slash[3] : slash[3]) : year;
+      const d = new Date(Date.UTC(y, Number(slash[1]) - 1, Number(slash[2])));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const monthName = token.match(/^([a-z]+)\s+(\d{1,2})(?:[,\s]+(\d{4}))?$/i);
+    if (monthName) {
+      const m = NATURAL_MONTHS[monthName[1].toLowerCase()];
+      if (m == null) return null;
+      const y = monthName[3] ? Number(monthName[3]) : year;
+      const d = new Date(Date.UTC(y, m, Number(monthName[2])));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+  }
 
   const NATURAL_QUERY_BLOCKLIST = [
     'delete',
@@ -2297,14 +2480,16 @@
       lookbackHours: null,
       limit: null,
       useDates: false,
+      startDate: null,
+      endDate: null,
       location: null,
       notes: [],
     };
 
-    const magPlus = normalized.match(/(?:m|mag(?:nitude)?\s*)(\d+(?:\.\d+)?)\s*(?:\+|and above|or higher|plus)/i);
-    const minMag = magPlus || normalized.match(/(?:above|over|greater than|at least|min(?:imum)?(?: magnitude)?|magnitude\s*(?:>=|>|over))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
-    const maxMag = normalized.match(/(?:below|under|less than|max(?:imum)?(?: magnitude)?|magnitude\s*(?:<=|<|under))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
-    const rangeMag = normalized.match(/(?:between|from)\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)\s*(?:and|to|-)\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    const magPlus = normalized.match(/(?:m|mag(?:nitude)?\s*)(\d+(?:\.\d+)?)\s*(?:\+|and above|and up|and higher|or higher|or above|or more|or greater|plus)/i);
+    const minMag = magPlus || normalized.match(/(?:above|over|greater than|at least|starting from|from|min(?:imum)?(?: magnitude)?|magnitude\s*(?:>=|>|over))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    const maxMag = normalized.match(/(?:below|under|less than|no more than|up to|max(?:imum)?(?: magnitude)?|magnitude\s*(?:<=|<|under))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
+    const rangeMag = normalized.match(/(?:between|from)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)\s*(?:and|to|-|–|—)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)/i);
     if (rangeMag) {
       parsed.minMag = Number(rangeMag[1]);
       parsed.maxMag = Number(rangeMag[2]);
@@ -2312,16 +2497,60 @@
       if (minMag) parsed.minMag = Number(minMag[1]);
       if (maxMag) parsed.maxMag = Number(maxMag[1]);
     }
+    // Bare "magnitude 5" with no qualifier -> treat as floor
+    if (parsed.minMag == null && parsed.maxMag == null) {
+      const bare = normalized.match(/\b(?:m|mag(?:nitude)?)\s*(\d+(?:\.\d+)?)\b/i);
+      if (bare) parsed.minMag = Number(bare[1]);
+    }
 
-    const lastTime = normalized.match(/last\s*(\d+)\s*(hour|hours|hr|hrs|day|days|week|weeks)/i);
+    const now = new Date();
+    const lastTime = normalized.match(/(?:last|past|over the (?:last|past))\s*(\d+)\s*(hour|hours|hr|hrs|day|days|week|weeks|month|months)/i);
     if (lastTime) {
       const amount = Number(lastTime[1]);
       const unit = lastTime[2];
-      parsed.lookbackHours = unit.startsWith('week') ? amount * 168 : unit.startsWith('day') ? amount * 24 : amount;
-    } else if (normalized.includes('today') || normalized.includes('past day')) {
+      const hours = unit.startsWith('week') ? amount * 168
+        : unit.startsWith('month') ? amount * 24 * 30
+        : unit.startsWith('day') ? amount * 24
+        : amount;
+      parsed.lookbackHours = hours;
+    } else if (/\b(today|past day|last 24)\b/.test(normalized)) {
       parsed.lookbackHours = 24;
-    } else if (normalized.includes('this week') || normalized.includes('past week')) {
+    } else if (/\byesterday\b/.test(normalized)) {
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      parsed.useDates = true;
+      parsed.startDate = start;
+      parsed.endDate = end;
+    } else if (/\b(this week|past week|last week)\b/.test(normalized)) {
       parsed.lookbackHours = 168;
+    } else if (/\b(this month|past month|last month)\b/.test(normalized)) {
+      parsed.lookbackHours = 24 * 30;
+    } else if (/\b(this year|past year|last year)\b/.test(normalized)) {
+      parsed.lookbackHours = 24 * 365;
+    }
+
+    // Absolute "since 2026-05-01" or "since may 1"
+    const since = normalized.match(/\bsince\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|[a-z]+\s+\d{1,2}(?:[,\s]+\d{4})?)/i);
+    if (since) {
+      const d = parseNaturalDate(since[1].trim(), now.getUTCFullYear());
+      if (d) {
+        parsed.useDates = true;
+        parsed.startDate = d;
+        parsed.endDate = now;
+        parsed.lookbackHours = null;
+      }
+    }
+    // "between A and B" / "from A to B"
+    const between = normalized.match(/\b(?:between|from)\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|[a-z]+\s+\d{1,2}(?:[,\s]+\d{4})?)\s+(?:and|to|-|–|—)\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|[a-z]+\s+\d{1,2}(?:[,\s]+\d{4})?)/i);
+    if (between) {
+      const a = parseNaturalDate(between[1].trim(), now.getUTCFullYear());
+      const b = parseNaturalDate(between[2].trim(), now.getUTCFullYear());
+      if (a && b && a <= b) {
+        parsed.useDates = true;
+        parsed.startDate = a;
+        parsed.endDate = b;
+        parsed.lookbackHours = null;
+      }
     }
 
     const limit = normalized.match(/(?:limit|top|first|max(?:imum)?|show)\s*(\d+)\b/i);
@@ -2349,10 +2578,16 @@
     if (parsed.lookbackHours != null && (!Number.isFinite(parsed.lookbackHours) || parsed.lookbackHours < 1)) return { error: 'Time window must be at least 1 hour.' };
     if (parsed.limit != null && (!Number.isFinite(parsed.limit) || parsed.limit < 1)) return { error: 'Limit must be a positive number.' };
 
-    if (parsed.minMag == null && parsed.maxMag == null && parsed.lookbackHours == null && parsed.limit == null && !parsed.location) {
+    if (parsed.minMag == null && parsed.maxMag == null && parsed.lookbackHours == null && parsed.limit == null && !parsed.location && !parsed.useDates) {
       return { error: 'I could not find a supported filter. Try mentioning magnitude, time, location, or limit.' };
     }
     return parsed;
+  }
+
+  function toLocalDateTimeInputValue(date) {
+    if (!date || Number.isNaN(date.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
   }
 
   function applyNaturalQuery() {
@@ -2366,7 +2601,12 @@
     if (parsed.maxMag != null && customEls.maxMag) customEls.maxMag.value = String(parsed.maxMag);
     if (customEls.minMag) customEls.minMag.dispatchEvent(new Event('input'));
     if (customEls.maxMag) customEls.maxMag.dispatchEvent(new Event('input'));
-    if (parsed.lookbackHours != null && customEls.lookback) {
+    if (parsed.useDates && parsed.startDate && parsed.endDate) {
+      if (customEls.useDates) customEls.useDates.checked = true;
+      if (customEls.datesWrap) customEls.datesWrap.style.display = 'block';
+      if (customEls.start) customEls.start.value = toLocalDateTimeInputValue(parsed.startDate);
+      if (customEls.end) customEls.end.value = toLocalDateTimeInputValue(parsed.endDate);
+    } else if (parsed.lookbackHours != null && customEls.lookback) {
       customEls.lookback.value = String(Math.min(168, Math.max(1, Math.round(parsed.lookbackHours))));
       if (customEls.useDates) customEls.useDates.checked = false;
       if (customEls.datesWrap) customEls.datesWrap.style.display = 'none';
@@ -2387,11 +2627,247 @@
     }
     const parts = [];
     if (parsed.minMag != null || parsed.maxMag != null) parts.push(`M${parsed.minMag ?? 0}-${parsed.maxMag ?? 9}`);
-    if (parsed.lookbackHours != null) parts.push(`last ${Math.round(parsed.lookbackHours)}h`);
+    if (parsed.useDates && parsed.startDate && parsed.endDate) {
+      const fmt = (d) => d.toISOString().slice(0, 10);
+      parts.push(`${fmt(parsed.startDate)} → ${fmt(parsed.endDate)}`);
+    } else if (parsed.lookbackHours != null) {
+      parts.push(`last ${Math.round(parsed.lookbackHours)}h`);
+    }
     if (parsed.location) parts.push(parsed.location.label);
     if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
     setNaturalStatus(`Applied: ${parts.join(', ')}. Review, then run the query.`);
     setCustomStatus('Natural-language filters applied. Click Run Query to search.');
+  }
+
+  function setBuilderShapeStatus(message) {
+    if (customEls.shapeStatus) customEls.shapeStatus.textContent = message || '';
+  }
+
+  function clearBuilderShape() {
+    if (builderMapState.layer) builderMapState.layer.clearLayers();
+    builderMapState.shape = null;
+    builderMapState.polygonPoints = [];
+    builderMapState.rectangleAnchor = null;
+    if (builderMapState.polygonPreview) {
+      builderMapState.polygonPreview.remove();
+      builderMapState.polygonPreview = null;
+    }
+    setBuilderShapeStatus('No shape selected — runs as unrestricted area filter.');
+  }
+
+  function setActiveBuilderTool(tool) {
+    builderMapState.activeTool = tool;
+    builderMapState.polygonPoints = [];
+    builderMapState.rectangleAnchor = null;
+    if (builderMapState.polygonPreview) {
+      builderMapState.polygonPreview.remove();
+      builderMapState.polygonPreview = null;
+    }
+    (customEls.toolButtons || []).forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tool === tool);
+    });
+    const map = builderMapState.map;
+    if (!map) return;
+    const container = map.getContainer();
+    if (container) container.style.cursor = tool ? 'crosshair' : '';
+    if (tool === 'circle') setBuilderShapeStatus('Click the map to set the circle center, then drag the radius handle.');
+    else if (tool === 'rectangle') setBuilderShapeStatus('Click two opposite corners to draw a rectangle.');
+    else if (tool === 'polygon') setBuilderShapeStatus('Click to add vertices. Double-click (or press Enter) to close the polygon.');
+    else setBuilderShapeStatus('No shape selected — runs as unrestricted area filter.');
+  }
+
+  function haversineKm(a, b) {
+    const toRad = (v) => Number(v) * Math.PI / 180;
+    const lat1 = toRad(a.lat);
+    const lat2 = toRad(b.lat);
+    const dlat = toRad(b.lat - a.lat);
+    const dlon = toRad(b.lng - a.lng);
+    const h = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function drawBuilderCircle(centerLatLng, radiusKm) {
+    if (!builderMapState.layer) return;
+    builderMapState.layer.clearLayers();
+    const circle = L.circle(centerLatLng, {
+      radius: radiusKm * 1000,
+      color: '#2dd4bf',
+      weight: 2,
+      fillColor: '#2dd4bf',
+      fillOpacity: 0.14,
+    });
+    builderMapState.layer.addLayer(circle);
+    const center = L.marker(centerLatLng, { draggable: true }).addTo(builderMapState.layer);
+    const handleLatLng = [centerLatLng.lat + radiusKm / 111, centerLatLng.lng];
+    const handle = L.marker(handleLatLng, {
+      draggable: true,
+      icon: L.divIcon({ className: 'builder-radius-handle', html: '<span></span>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+    }).addTo(builderMapState.layer);
+    const sync = () => {
+      const c = center.getLatLng();
+      const r = Math.max(5, Math.min(5000, haversineKm(c, handle.getLatLng())));
+      circle.setLatLng(c);
+      circle.setRadius(r * 1000);
+      builderMapState.shape = { type: 'circle', center: { lat: c.lat, lon: c.lng }, radius_km: r };
+      setBuilderShapeStatus(`Circle ${r.toFixed(0)} km around ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}.`);
+    };
+    center.on('drag', () => {
+      const c = center.getLatLng();
+      const r = circle.getRadius() / 1000;
+      handle.setLatLng([c.lat + r / 111, c.lng]);
+      sync();
+    });
+    handle.on('drag', sync);
+    sync();
+  }
+
+  function drawBuilderRectangle(corner1, corner2) {
+    if (!builderMapState.layer) return;
+    builderMapState.layer.clearLayers();
+    const bounds = L.latLngBounds(corner1, corner2);
+    const rect = L.rectangle(bounds, {
+      color: '#facc15',
+      weight: 2,
+      fillColor: '#facc15',
+      fillOpacity: 0.14,
+    });
+    builderMapState.layer.addLayer(rect);
+    const sw = bounds.getSouthWest();
+    const ne = bounds.getNorthEast();
+    builderMapState.shape = {
+      type: 'rectangle',
+      bbox: { minLon: sw.lng, minLat: sw.lat, maxLon: ne.lng, maxLat: ne.lat },
+    };
+    setBuilderShapeStatus(`Rectangle ${sw.lat.toFixed(2)}/${sw.lng.toFixed(2)} → ${ne.lat.toFixed(2)}/${ne.lng.toFixed(2)}.`);
+  }
+
+  function finalizeBuilderPolygon() {
+    const pts = builderMapState.polygonPoints;
+    if (!pts || pts.length < 3) {
+      setBuilderShapeStatus('Polygon needs at least 3 vertices — keep clicking and double-click to close.');
+      return;
+    }
+    // Drop a near-duplicate trailing vertex caused by the first click of the dblclick.
+    if (pts.length > 3) {
+      const last = pts[pts.length - 1];
+      const prev = pts[pts.length - 2];
+      const map = builderMapState.map;
+      if (map) {
+        const lp1 = map.latLngToContainerPoint(last);
+        const lp2 = map.latLngToContainerPoint(prev);
+        const dx = lp1.x - lp2.x;
+        const dy = lp1.y - lp2.y;
+        if (Math.sqrt(dx * dx + dy * dy) < 12) pts.pop();
+      }
+    }
+    if (!builderMapState.layer) return;
+    builderMapState.layer.clearLayers();
+    if (builderMapState.polygonPreview) {
+      builderMapState.polygonPreview.remove();
+      builderMapState.polygonPreview = null;
+    }
+    const latLngs = pts.map(p => [p.lat, p.lng]);
+    const poly = L.polygon(latLngs, {
+      color: '#f97316',
+      weight: 2,
+      fillColor: '#f97316',
+      fillOpacity: 0.14,
+    });
+    builderMapState.layer.addLayer(poly);
+    builderMapState.shape = {
+      type: 'polygon',
+      points: pts.map(p => ({ lat: p.lat, lon: p.lng })),
+    };
+    setBuilderShapeStatus(`Polygon with ${pts.length} vertices ready. Click "Run Query" to use it.`);
+    // Stay in polygon mode so user can redraw if needed, but reset working set
+    builderMapState.polygonPoints = [];
+  }
+
+  function refreshPolygonPreview() {
+    if (!builderMapState.map) return;
+    if (builderMapState.polygonPreview) {
+      builderMapState.polygonPreview.remove();
+      builderMapState.polygonPreview = null;
+    }
+    const pts = builderMapState.polygonPoints;
+    if (!pts || pts.length < 1) return;
+    const latLngs = pts.map(p => [p.lat, p.lng]);
+    const layer = pts.length >= 2
+      ? L.polyline(latLngs, { color: '#f97316', weight: 2, dashArray: '6 6' })
+      : L.circleMarker(latLngs[0], { radius: 4, color: '#f97316', fillColor: '#f97316', fillOpacity: 1 });
+    layer.addTo(builderMapState.map);
+    builderMapState.polygonPreview = layer;
+  }
+
+  function ensureBuilderMap() {
+    if (!customEls.mapContainer || typeof L === 'undefined') return null;
+    if (builderMapState.map) return builderMapState.map;
+    const map = L.map(customEls.mapContainer, { scrollWheelZoom: false, doubleClickZoom: false }).setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+    builderMapState.map = map;
+    builderMapState.layer = L.featureGroup().addTo(map);
+
+    map.on('click', (event) => {
+      const tool = builderMapState.activeTool;
+      if (!tool) return;
+      if (tool === 'circle') {
+        drawBuilderCircle(event.latlng, 500);
+      } else if (tool === 'rectangle') {
+        if (!builderMapState.rectangleAnchor) {
+          builderMapState.rectangleAnchor = event.latlng;
+          setBuilderShapeStatus('Click the opposite corner to complete the rectangle.');
+        } else {
+          drawBuilderRectangle(builderMapState.rectangleAnchor, event.latlng);
+          builderMapState.rectangleAnchor = null;
+        }
+      } else if (tool === 'polygon') {
+        builderMapState.polygonPoints.push(event.latlng);
+        refreshPolygonPreview();
+        setBuilderShapeStatus(`Polygon vertex ${builderMapState.polygonPoints.length} — double-click to close.`);
+      }
+    });
+
+    map.on('dblclick', () => {
+      if (builderMapState.activeTool === 'polygon') finalizeBuilderPolygon();
+    });
+
+    map.getContainer().addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && builderMapState.activeTool === 'polygon') finalizeBuilderPolygon();
+      if (e.key === 'Escape') {
+        setActiveBuilderTool(null);
+      }
+    });
+
+    setTimeout(() => map.invalidateSize(), 80);
+    return map;
+  }
+
+  function initBuilderMap() {
+    if (!customEls.mapContainer) return;
+    ensureBuilderMap();
+    (customEls.toolButtons || []).forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tool = btn.dataset.tool;
+        setActiveBuilderTool(builderMapState.activeTool === tool ? null : tool);
+      });
+    });
+    if (customEls.clearShape) {
+      customEls.clearShape.addEventListener('click', () => {
+        clearBuilderShape();
+        setActiveBuilderTool(null);
+      });
+    }
+    // Re-invalidate when the Query tab becomes visible
+    document.querySelectorAll('.tab-btn[data-tab="query"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setTimeout(() => {
+          if (builderMapState.map) builderMapState.map.invalidateSize();
+        }, 150);
+      });
+    });
   }
 
   function initCustomBuilder() {
@@ -2424,6 +2900,56 @@
     if (customEls.useDates && customEls.datesWrap) {
       customEls.useDates.addEventListener('change', (e) => {
         customEls.datesWrap.style.display = e.target.checked ? 'block' : 'none';
+      });
+    }
+
+    const datePresetButtons = customEls.container.querySelectorAll('.date-preset');
+    if (datePresetButtons.length && customEls.start && customEls.end) {
+      const applyDateRange = (start, end) => {
+        if (customEls.useDates) customEls.useDates.checked = true;
+        if (customEls.datesWrap) customEls.datesWrap.style.display = 'block';
+        customEls.start.value = toLocalDateTimeInputValue(start);
+        customEls.end.value = toLocalDateTimeInputValue(end);
+        setCustomStatus(`Date range set to ${start.toISOString().slice(0, 16).replace('T', ' ')} → ${end.toISOString().slice(0, 16).replace('T', ' ')} UTC.`);
+      };
+      datePresetButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const now = new Date();
+          const utcMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+          let start = null;
+          let end = now;
+          switch (btn.dataset.range) {
+            case 'today':
+              start = utcMidnight;
+              break;
+            case 'yesterday':
+              start = new Date(utcMidnight.getTime() - 24 * 3600 * 1000);
+              end = utcMidnight;
+              break;
+            case 'last24h':
+              start = new Date(now.getTime() - 24 * 3600 * 1000);
+              break;
+            case 'last7d':
+              start = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+              break;
+            case 'last30d':
+              start = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+              break;
+            case 'thisMonth':
+              start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+              break;
+            case 'lastMonth':
+              start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+              end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+              break;
+            case 'ytd':
+              start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+              break;
+            default:
+              return;
+          }
+          if (start) applyDateRange(start, end);
+        });
       });
     }
     
@@ -2519,6 +3045,23 @@
             params.lon = coords.longitude.toFixed(4);
             const radiusVal = Number.isFinite(parseFloat(customEls.radius?.value)) ? parseFloat(customEls.radius.value) : 500;
             params.radius_km = radiusVal.toString();
+          }
+          const drawnShape = builderMapState.shape;
+          if (drawnShape) {
+            // A drawn map shape supersedes any dropdown-based location filter.
+            delete params.lat;
+            delete params.lon;
+            delete params.radius_km;
+            if (drawnShape.type === 'circle') {
+              params.lat = drawnShape.center.lat.toFixed(4);
+              params.lon = drawnShape.center.lon.toFixed(4);
+              params.radius_km = drawnShape.radius_km.toFixed(1);
+            } else if (drawnShape.type === 'rectangle') {
+              const b = drawnShape.bbox;
+              params.bbox = `${b.minLon.toFixed(5)},${b.minLat.toFixed(5)},${b.maxLon.toFixed(5)},${b.maxLat.toFixed(5)}`;
+            } else if (drawnShape.type === 'polygon') {
+              params.polygon = drawnShape.points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
+            }
           }
           const { rows, url, meta } = await fetchQuickData(params);
           quickState.rows = rows;
@@ -2715,6 +3258,7 @@
     bindQuickExports();
     setQuickStatus('Select a preset to run a quick query.');
     initCustomBuilder();
+    initBuilderMap();
   }
 
   function changeQuickPage(delta) {
@@ -2871,6 +3415,78 @@
     const maxEnergy = Math.pow(10, 1.5 * (maxMag - minMag));
     const scaled = Math.pow((energy - 1) / (maxEnergy - 1), 0.12);
     return minRadius + (maxRadius - minRadius) * scaled;
+  }
+
+  function shapeSvg(shape, fill, stroke, strokeWidth) {
+    const s = 64;
+    const c = s / 2;
+    const r = (s / 2) - strokeWidth;
+    const common = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round"`;
+    if (shape === 'square') {
+      const m = strokeWidth;
+      return `<rect x="${m}" y="${m}" width="${s - 2 * m}" height="${s - 2 * m}" ${common} />`;
+    }
+    if (shape === 'triangle') {
+      const h = r * Math.sqrt(3);
+      const top = c - r;
+      const left = c - h / 2;
+      const right = c + h / 2;
+      const bottom = c + r / 2;
+      return `<polygon points="${c},${top} ${right},${bottom} ${left},${bottom}" ${common} />`;
+    }
+    if (shape === 'diamond') {
+      return `<polygon points="${c},${strokeWidth} ${s - strokeWidth},${c} ${c},${s - strokeWidth} ${strokeWidth},${c}" ${common} />`;
+    }
+    if (shape === 'hexagon') {
+      const points = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i - Math.PI / 2;
+        points.push(`${(c + r * Math.cos(ang)).toFixed(2)},${(c + r * Math.sin(ang)).toFixed(2)}`);
+      }
+      return `<polygon points="${points.join(' ')}" ${common} />`;
+    }
+    if (shape === 'star') {
+      const points = [];
+      const inner = r * 0.45;
+      for (let i = 0; i < 10; i++) {
+        const radius = i % 2 === 0 ? r : inner;
+        const ang = (Math.PI / 5) * i - Math.PI / 2;
+        points.push(`${(c + radius * Math.cos(ang)).toFixed(2)},${(c + radius * Math.sin(ang)).toFixed(2)}`);
+      }
+      return `<polygon points="${points.join(' ')}" ${common} />`;
+    }
+    return `<circle cx="${c}" cy="${c}" r="${r}" ${common} />`;
+  }
+
+  function createQuakeMarker(lat, lon, mag, options = {}) {
+    const radius = options.radius != null ? options.radius : markerRadius(mag);
+    const shape = options.shape || state.markerShape || 'circle';
+    const fill = markerColor(mag);
+    const stroke = options.stroke || '#ffffff';
+    const strokeWidth = options.strokeWidth != null ? options.strokeWidth : (mag >= 5 ? 2.5 : 1.5);
+    const fillOpacity = options.fillOpacity != null ? options.fillOpacity : (mag >= 5 ? 0.92 : 0.78);
+    const className = options.className || 'quake-marker';
+    if (shape === 'circle') {
+      return L.circleMarker([lat, lon], {
+        radius,
+        className,
+        color: stroke,
+        weight: strokeWidth,
+        fillColor: fill,
+        fillOpacity,
+      });
+    }
+    const sizePx = Math.max(8, Math.round(radius * 2));
+    const svg = `<svg viewBox="0 0 64 64" width="${sizePx}" height="${sizePx}" style="opacity:${fillOpacity}; overflow:visible;">${shapeSvg(shape, fill, stroke, Math.max(1.5, strokeWidth * 1.4))}</svg>`;
+    return L.marker([lat, lon], {
+      icon: L.divIcon({
+        className: `quake-marker-shape ${className}-shape quake-marker-shape-${shape}`,
+        html: svg,
+        iconSize: [sizePx, sizePx],
+        iconAnchor: [sizePx / 2, sizePx / 2],
+        popupAnchor: [0, -sizePx / 2],
+      }),
+    });
   }
 
   function clusterTone(count) {
@@ -3091,19 +3707,17 @@
       const lon = Number(d.longitude);
       const mag = Number.isFinite(Number(d.mag)) ? Number(d.mag) : 0;
       const radius = markerRadius(mag);
-      const marker = L.circleMarker([lat, lon], {
-        radius,
-        className: 'quake-marker',
-        color: '#ffffff',
-        weight: mag >= 5 ? 2.5 : 1.5,
-        fillColor: markerColor(mag),
-        fillOpacity: mag >= 5 ? 0.92 : 0.78,
-      });
+      const marker = createQuakeMarker(lat, lon, mag, { radius });
+      const aftershockSummary = mag >= 4.5 ? computeAftershocks(d, state.data) : null;
+      const aftershockLine = aftershockSummary && aftershockSummary.count
+        ? `<div class="muted">${aftershockSummary.count} aftershock${aftershockSummary.count === 1 ? '' : 's'} tracked within ${aftershockSummary.radiusKm.toFixed(0)} km</div>`
+        : '';
       marker.bindPopup(`
         <div class="quake-popup">
           <strong>M ${Number.isFinite(mag) ? mag.toFixed(1) : '?'} ${escapeHtml(d.place || 'Unknown location')}</strong>
           <div>${escapeHtml(fmtTime(d.time))}</div>
           <div>Depth: ${Number.isFinite(Number(d.depth)) ? `${Number(d.depth).toFixed(1)} km` : '?'}</div>
+          ${aftershockLine}
           ${d.v1_id ? `<a href="#event=${encodeURIComponent(d.v1_id)}&lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(lon.toFixed(5))}">Open details</a>` : ''}
         </div>
       `);
@@ -3214,6 +3828,15 @@
         updateChart();
       };
       chartWindowSlider.addEventListener('input', syncWindow);
+    }
+
+    if (els.mapShape) {
+      els.mapShape.value = state.markerShape;
+      els.mapShape.addEventListener('change', (event) => {
+        state.markerShape = event.target.value || 'circle';
+        try { localStorage.setItem('eq-marker-shape', state.markerShape); } catch (e) { /* ignore */ }
+        updateMap(filterData());
+      });
     }
 
     syncMapWindowSlider();

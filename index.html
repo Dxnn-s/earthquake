@@ -285,6 +285,17 @@
           <span id="mapTimeDisplay" class="slider-value">All times</span>
           <button id="mapShowAll" class="btn-ghost" type="button">Show All</button>
         </div>
+        <div class="map-shape-control" aria-label="Marker shape">
+          <label for="mapShape">Marker shape</label>
+          <select id="mapShape">
+            <option value="circle">Circle</option>
+            <option value="square">Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="diamond">Diamond</option>
+            <option value="hexagon">Hexagon</option>
+            <option value="star">Star</option>
+          </select>
+        </div>
       </div>
       <div id="earthquakeMap" class="earthquake-map" aria-label="Earthquake map"></div>
       <div class="map-risk-panel">
@@ -638,9 +649,9 @@
           <p class="muted">Adjust the filters below and click Run to query the database.</p>
         </div>
         <div class="nl-query-box">
-          <label for="naturalQuery">Describe your search</label>
-          <textarea id="naturalQuery" rows="3" placeholder="Example: show M5+ earthquakes near Japan from the last 7 days, limit 100"></textarea>
-          <p class="field-hint">Read-only search helper. It fills safe filters only and rejects SQL/admin commands.</p>
+          <label for="naturalQuery">Describe your search in plain English</label>
+          <textarea id="naturalQuery" rows="3" placeholder="Try: &quot;magnitude 5 and up near Japan since yesterday&quot; or &quot;M4 to M7 last 30 days in California, top 200&quot;"></textarea>
+          <p class="field-hint">Rule-based parser (no LLM). Recognises magnitudes (M5+, between M4 and M7), time ("today", "yesterday", "last 12h", "past 3 weeks", "since 2026-05-01"), locations (Japan, California, Chile…), radius (within 200km), and a result limit. Rejects SQL or admin commands.</p>
           <div class="nl-query-actions">
             <button id="naturalApply" class="btn-ghost" type="button">Apply to Builder</button>
             <span id="naturalQueryStatus" class="muted"></span>
@@ -687,15 +698,27 @@
               <input type="checkbox" id="customUseDates" />
               <span>Use a specific date range instead of a rolling window</span>
             </label>
-            <div id="customDatesWrap" style="display: none;" class="date-range-row">
-              <label>
-                Start (UTC)
-                <input type="datetime-local" id="customStart" />
-              </label>
-              <label>
-                End (UTC)
-                <input type="datetime-local" id="customEnd" />
-              </label>
+            <div id="customDatesWrap" style="display: none;" class="date-range-wrap">
+              <div class="date-range-presets" role="toolbar" aria-label="Date range presets">
+                <button type="button" class="btn-ghost date-preset" data-range="today">Today</button>
+                <button type="button" class="btn-ghost date-preset" data-range="yesterday">Yesterday</button>
+                <button type="button" class="btn-ghost date-preset" data-range="last24h">Last 24h</button>
+                <button type="button" class="btn-ghost date-preset" data-range="last7d">Last 7d</button>
+                <button type="button" class="btn-ghost date-preset" data-range="last30d">Last 30d</button>
+                <button type="button" class="btn-ghost date-preset" data-range="thisMonth">This month</button>
+                <button type="button" class="btn-ghost date-preset" data-range="lastMonth">Last month</button>
+                <button type="button" class="btn-ghost date-preset" data-range="ytd">Year to date</button>
+              </div>
+              <div class="date-range-row">
+                <label>
+                  Start (UTC)
+                  <input type="datetime-local" id="customStart" />
+                </label>
+                <label>
+                  End (UTC)
+                  <input type="datetime-local" id="customEnd" />
+                </label>
+              </div>
             </div>
           </div>
 
@@ -730,6 +753,19 @@
             <label for="customRadius">Search radius (km)</label>
             <p class="field-hint">Distance from the center point</p>
             <input type="number" id="customRadius" min="10" max="5000" step="10" value="500" />
+          </div>
+
+          <div class="qq-field qq-field-full">
+            <label>Pick area on map</label>
+            <p class="field-hint">Use the tools to draw a circle, rectangle, or free-form polygon. Click "Polygon", then click the map to add vertices, double-click to close.</p>
+            <div class="builder-map-toolbar" role="toolbar" aria-label="Drawing tools">
+              <button type="button" class="btn-ghost builder-tool" data-tool="circle">Circle</button>
+              <button type="button" class="btn-ghost builder-tool" data-tool="rectangle">Rectangle</button>
+              <button type="button" class="btn-ghost builder-tool" data-tool="polygon">Polygon</button>
+              <button type="button" class="btn-ghost" id="builderClearShape">Clear shape</button>
+              <span id="builderShapeStatus" class="muted">No shape selected — runs as unrestricted area filter.</span>
+            </div>
+            <div id="builderMap" class="builder-map" aria-label="Query builder map"></div>
           </div>
 
         </div>
