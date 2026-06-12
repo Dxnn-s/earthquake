@@ -212,6 +212,19 @@
     presets: Array.from(document.querySelectorAll('.subscription-preset')),
     radiusPresets: Array.from(document.querySelectorAll('.subscription-radius-presets button')),
     areaOptions: Array.from(document.querySelectorAll('.area-option')),
+    toolButtons: Array.from(document.querySelectorAll('.sub-tool')),
+    clearShape: document.getElementById('subClearShape'),
+  };
+
+  // Drawing-tool state for subscription map. activeTool = 'circle' keeps the legacy
+  // marker + handle UX; 'rectangle' / 'polygon' use a separate layer for the new shape.
+  const subShape = {
+    activeTool: 'circle',
+    shape: null,
+    polygonPoints: [],
+    rectangleAnchor: null,
+    polygonPreview: null,
+    layer: null,
   };
 
   const analysisEls = {
@@ -1120,6 +1133,76 @@
       if (pan && subMap) subMap.setView([Number(lat), Number(lon)], Math.max(subMap.getZoom(), 4));
     };
 
+    const clearSubShape = () => {
+      if (subShape.layer) subShape.layer.clearLayers();
+      if (subShape.polygonPreview) {
+        subShape.polygonPreview.remove();
+        subShape.polygonPreview = null;
+      }
+      subShape.shape = null;
+      subShape.polygonPoints = [];
+      subShape.rectangleAnchor = null;
+    };
+
+    const setActiveSubTool = (tool) => {
+      subShape.activeTool = tool;
+      subShape.polygonPoints = [];
+      subShape.rectangleAnchor = null;
+      if (subShape.polygonPreview) {
+        subShape.polygonPreview.remove();
+        subShape.polygonPreview = null;
+      }
+      subEls.toolButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.subTool === tool);
+      });
+      if (subMap?.getContainer) {
+        subMap.getContainer().style.cursor = (tool === 'rectangle' || tool === 'polygon') ? 'crosshair' : '';
+      }
+      if (tool === 'rectangle') setMapStatus('Click two opposite corners to draw a rectangle.');
+      else if (tool === 'polygon') setMapStatus('Click to add vertices. Double-click to close the polygon.');
+      else setMapStatus('Click the map to set the circle center, then drag the radius handle.');
+    };
+
+    const drawSubRectangle = (cornerA, cornerB) => {
+      if (!subShape.layer) return;
+      subShape.layer.clearLayers();
+      const minLat = Math.min(cornerA.lat, cornerB.lat);
+      const maxLat = Math.max(cornerA.lat, cornerB.lat);
+      const minLon = Math.min(cornerA.lng, cornerB.lng);
+      const maxLon = Math.max(cornerA.lng, cornerB.lng);
+      L.rectangle([[minLat, minLon], [maxLat, maxLon]], {
+        color: '#2dd4bf', weight: 2, fillColor: '#2dd4bf', fillOpacity: 0.14,
+      }).addTo(subShape.layer);
+      subShape.shape = { type: 'rectangle', bbox: { minLat, minLon, maxLat, maxLon } };
+      setMapStatus(`Rectangle alert area set (${(maxLat - minLat).toFixed(1)}° × ${(maxLon - minLon).toFixed(1)}°).`);
+      updateSubscriptionPreview();
+    };
+
+    const updateSubPolygonPreview = (points) => {
+      if (subShape.polygonPreview) subShape.polygonPreview.remove();
+      if (!subMap || points.length < 2) {
+        subShape.polygonPreview = null;
+        return;
+      }
+      subShape.polygonPreview = L.polyline(
+        points.map(p => [p.lat, p.lon]),
+        { color: '#2dd4bf', weight: 2, dashArray: '4 6' }
+      ).addTo(subMap);
+    };
+
+    const finalizeSubPolygon = () => {
+      if (!subShape.layer || subShape.polygonPoints.length < 3) return;
+      subShape.layer.clearLayers();
+      L.polygon(
+        subShape.polygonPoints.map(p => [p.lat, p.lon]),
+        { color: '#2dd4bf', weight: 2, fillColor: '#2dd4bf', fillOpacity: 0.14 }
+      ).addTo(subShape.layer);
+      subShape.shape = { type: 'polygon', points: subShape.polygonPoints.slice() };
+      if (subShape.polygonPreview) { subShape.polygonPreview.remove(); subShape.polygonPreview = null; }
+      setMapStatus(`Polygon alert area set (${subShape.polygonPoints.length} vertices).`);
+      updateSubscriptionPreview();
+    };
+
     const ensureSubscriptionMap = () => {
       if (!subEls.map || typeof L === 'undefined') return null;
       if (subMap) return subMap;
@@ -1128,9 +1211,35 @@
         maxZoom: 18,
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(subMap);
+      subShape.layer = L.layerGroup().addTo(subMap);
       subMap.on('click', (event) => {
+        if (subShape.activeTool === 'rectangle') {
+          if (!subShape.rectangleAnchor) {
+            subShape.rectangleAnchor = event.latlng;
+            setMapStatus('Click the opposite corner to finish the rectangle.');
+            return;
+          }
+          drawSubRectangle(subShape.rectangleAnchor, event.latlng);
+          subShape.rectangleAnchor = null;
+          clearSubscriptionCircle();
+          return;
+        }
+        if (subShape.activeTool === 'polygon') {
+          subShape.polygonPoints.push({ lat: event.latlng.lat, lon: event.latlng.lng });
+          updateSubPolygonPreview(subShape.polygonPoints);
+          setMapStatus(`Vertex ${subShape.polygonPoints.length} added. Double-click to close.`);
+          clearSubscriptionCircle();
+          return;
+        }
+        // Default circle tool — original behavior.
+        clearSubShape();
         setSubscriptionLocation(event.latlng.lat, event.latlng.lng, subEls.radius?.value || 500);
         setSubscriptionStatus('Alert area selected from map.', 'ok');
+      });
+      subMap.on('dblclick', (event) => {
+        if (subShape.activeTool !== 'polygon') return;
+        L.DomEvent.stopPropagation(event);
+        if (subShape.polygonPoints.length >= 3) finalizeSubPolygon();
       });
       return subMap;
     };
@@ -1232,6 +1341,21 @@
         }, 80);
       }
     });
+    subEls.toolButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        ensureSubscriptionMap();
+        setActiveSubTool(btn.dataset.subTool);
+        if (btn.dataset.subTool !== 'circle') setAreaMode('nearby', false);
+      });
+    });
+    if (subEls.clearShape) {
+      subEls.clearShape.addEventListener('click', () => {
+        clearSubShape();
+        setActiveSubTool('circle');
+        setMapStatus('Shape cleared. Switch back to Circle and click the map to draw a radius.');
+        updateSubscriptionPreview();
+      });
+    }
     subEls.presets.forEach(btn => {
       btn.addEventListener('click', () => {
         if (subEls.minMag) subEls.minMag.value = btn.dataset.mag || '5.5';
@@ -1279,6 +1403,19 @@
         longitude: areaMode === 'worldwide' ? '' : optionalNumber(subEls.lon),
         radius_km: areaMode === 'worldwide' ? '' : optionalNumber(subEls.radius),
       };
+      // Drawn shape overrides the lat/lon/radius fields. Server infers region_mode
+      // from these inputs if not explicit, but sending it makes the intent obvious.
+      const drawn = subShape.shape;
+      if (drawn?.type === 'rectangle') {
+        const b = drawn.bbox;
+        body.bbox = `${b.minLon},${b.minLat},${b.maxLon},${b.maxLat}`;
+        body.region_mode = 'bbox';
+        body.latitude = ''; body.longitude = ''; body.radius_km = '';
+      } else if (drawn?.type === 'polygon') {
+        body.polygon = drawn.points.map(p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
+        body.region_mode = 'polygon';
+        body.latitude = ''; body.longitude = ''; body.radius_km = '';
+      }
       if (!body.email && !body.phone) {
         setSubscriptionStatus('Enter an email or phone number.', true);
         return;

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>USGS Earthquake Data Explorer</title>
-    <link rel="stylesheet" href="assets/style.css?v=20260612e" />
+    <link rel="stylesheet" href="assets/style.css?v=20260612f" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
@@ -600,6 +600,12 @@
             <button type="button" data-radius="500">500 km</button>
             <button type="button" data-radius="1000">1000 km</button>
           </div>
+          <div class="subscription-map-toolbar" role="toolbar" aria-label="Drawing tools">
+            <button type="button" class="btn-ghost sub-tool active" data-sub-tool="circle">Circle</button>
+            <button type="button" class="btn-ghost sub-tool" data-sub-tool="rectangle">Rectangle</button>
+            <button type="button" class="btn-ghost sub-tool" data-sub-tool="polygon">Polygon</button>
+            <button type="button" class="btn-ghost" id="subClearShape">Clear shape</button>
+          </div>
           <div id="subscriptionMap" class="subscription-map" aria-label="Subscription radius picker map"></div>
           <p id="subMapStatus" class="subscription-map-status">Worldwide alerts are selected. Pick Near me or click the map to draw a radius.</p>
           <p id="subPreview" class="subscription-preview">You will receive worldwide alerts for M5.5 and above.</p>
@@ -930,8 +936,8 @@
     <footer class="app-footer"></footer>
 
     <!-- All asset cache-bust params share one suffix; bump in lockstep when shipping. -->
-    <script src="assets/seismic-shader.js?v=20260612e"></script>
-    <script src="assets/home-visuals.js?v=20260612e"></script>
-    <script src="assets/app.js?v=20260612e"></script>
+    <script src="assets/seismic-shader.js?v=20260612f"></script>
+    <script src="assets/home-visuals.js?v=20260612f"></script>
+    <script src="assets/app.js?v=20260612f"></script>
   </body>
   </html>

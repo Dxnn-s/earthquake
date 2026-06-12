@@ -17,6 +17,72 @@ function parseBody(req) {
   return {};
 }
 
+// Accept "lon,lat;lon,lat;…" or a JS array of [lon,lat] pairs. Same shape as /api/earthquakes.
+function parsePolygonInput(raw) {
+  if (raw == null || raw === "") return null;
+  let pairs;
+  if (Array.isArray(raw)) {
+    pairs = raw.map((p) => (Array.isArray(p) ? p.map(Number) : null)).filter(Boolean);
+  } else if (typeof raw === "string") {
+    if (raw.includes(";")) {
+      pairs = raw.split(";").map((p) => p.split(",").map(Number));
+    } else {
+      const flat = raw.split(",").map(Number);
+      if (flat.length % 2 !== 0) return null;
+      pairs = [];
+      for (let i = 0; i < flat.length; i += 2) pairs.push([flat[i], flat[i + 1]]);
+    }
+  } else {
+    return null;
+  }
+  if (pairs.length < 3 || pairs.length > 200) return null;
+  for (const p of pairs) {
+    if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    if (p[0] < -360 || p[0] > 360 || p[1] < -90 || p[1] > 90) return null;
+  }
+  const first = pairs[0];
+  const last = pairs[pairs.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) pairs.push([first[0], first[1]]);
+  return pairs;
+}
+
+function parseBboxInput(raw) {
+  if (raw == null || raw === "") return null;
+  const parts = Array.isArray(raw)
+    ? raw.map(Number)
+    : String(raw).split(",").map((v) => Number(v));
+  if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) return null;
+  const [minLon, minLat, maxLon, maxLat] = parts;
+  if (minLat < -90 || maxLat > 90 || minLat > maxLat) return null;
+  if (minLon < -360 || maxLon > 360 || minLon > maxLon) return null;
+  return { minLon, minLat, maxLon, maxLat };
+}
+
+function polygonPointsToWkt(points) {
+  const inner = points.map(([lon, lat]) => `${lon} ${lat}`).join(", ");
+  return `SRID=4326;POLYGON((${inner}))`;
+}
+
+function bboxToWkt({ minLon, minLat, maxLon, maxLat }) {
+  const ring = [
+    [minLon, minLat], [maxLon, minLat], [maxLon, maxLat], [minLon, maxLat], [minLon, minLat],
+  ];
+  return polygonPointsToWkt(ring);
+}
+
+function describeRegion(regionMode, lat, lon, radiusKm, polygonPoints, bboxRect) {
+  if (regionMode === "polygon" && polygonPoints) {
+    return `Custom polygon (${polygonPoints.length - 1} vertices)`;
+  }
+  if (regionMode === "bbox" && bboxRect) {
+    return `Box ${bboxRect.minLat.toFixed(2)},${bboxRect.minLon.toFixed(2)} → ${bboxRect.maxLat.toFixed(2)},${bboxRect.maxLon.toFixed(2)}`;
+  }
+  if (regionMode === "circle" && lat != null && lon != null && radiusKm != null) {
+    return `Within ${radiusKm} km of ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  }
+  return "Worldwide";
+}
+
 function cleanPhone(value) {
   const digits = String(value || "").replace(/\D/g, "");
   if (digits.length === 10) return `+1${digits}`;
@@ -107,6 +173,20 @@ async function ensureSubscriptionSchema(client) {
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT NULL DEFAULT 'instant'`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ`);
   await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES user_accounts(id) ON DELETE SET NULL`);
+  // Polygon / bbox alert regions. region_mode is backfilled from legacy lat/lon/radius rows;
+  // region_geom is null for worldwide and circle, set for bbox/polygon.
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS region_mode TEXT`);
+  await client.query(`ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS region_geom GEOGRAPHY(POLYGON, 4326)`);
+  await client.query(`
+    UPDATE alert_subscriptions
+    SET region_mode = CASE
+        WHEN latitude IS NOT NULL AND longitude IS NOT NULL AND radius_km IS NOT NULL THEN 'circle'
+        ELSE 'worldwide'
+    END
+    WHERE region_mode IS NULL
+  `);
+  await client.query(`ALTER TABLE alert_subscriptions ALTER COLUMN region_mode SET DEFAULT 'worldwide'`);
+  await client.query(`ALTER TABLE alert_subscriptions ALTER COLUMN region_mode SET NOT NULL`);
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
@@ -115,6 +195,11 @@ async function ensureSubscriptionSchema(client) {
   await client.query(`
     CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag
     ON alert_subscriptions (min_mag)
+  `);
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_region_geom
+    ON alert_subscriptions USING GIST (region_geom)
+    WHERE region_geom IS NOT NULL
   `);
   await client.query(`
     CREATE TABLE IF NOT EXISTS subscription_alerts_sent (
@@ -218,14 +303,44 @@ module.exports = async (req, res) => {
   const carrier = String(body.carrier || "").trim().toLowerCase();
   const gateway = smsGateway(phoneE164, carrier);
   const minMag = Number(body.min_mag ?? body.minMag ?? 5.5);
-  const lat = body.latitude === "" || body.latitude === undefined ? null : Number(body.latitude);
-  const lon = body.longitude === "" || body.longitude === undefined ? null : Number(body.longitude);
-  const radiusKm = body.radius_km === "" || body.radius_km === undefined ? null : Number(body.radius_km);
+  let lat = body.latitude === "" || body.latitude === undefined ? null : Number(body.latitude);
+  let lon = body.longitude === "" || body.longitude === undefined ? null : Number(body.longitude);
+  let radiusKm = body.radius_km === "" || body.radius_km === undefined ? null : Number(body.radius_km);
   const deliveryMode = ["instant", "daily", "weekly"].includes(String(body.delivery_mode || "instant"))
     ? String(body.delivery_mode || "instant")
     : "instant";
   const emailEnabled = !!email;
   const smsEnabled = !!(phoneE164 || gateway);
+
+  // Polygon / bbox region inputs. Same parsing shape as /api/earthquakes for consistency.
+  const polygonInput = body.polygon ?? null;
+  const bboxInput = body.bbox ?? null;
+  let regionMode = String(body.region_mode || "").trim().toLowerCase();
+  let regionWkt = null;
+  const polygonPoints = parsePolygonInput(polygonInput);
+  const bboxRect = parseBboxInput(bboxInput);
+  // Infer mode from inputs if not explicit.
+  if (!regionMode) {
+    if (polygonPoints) regionMode = "polygon";
+    else if (bboxRect) regionMode = "bbox";
+    else if (Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(radiusKm)) regionMode = "circle";
+    else regionMode = "worldwide";
+  }
+  if (!["worldwide", "circle", "bbox", "polygon"].includes(regionMode)) {
+    return res.status(400).json({ error: "Invalid region_mode" });
+  }
+  if (regionMode === "polygon") {
+    if (!polygonPoints) return res.status(400).json({ error: "Polygon region requires polygon=lon,lat;lon,lat;…" });
+    regionWkt = polygonPointsToWkt(polygonPoints);
+    // Polygon supersedes lat/lon/radius; the CHECK constraint allows them but null is cleaner.
+    lat = null; lon = null; radiusKm = null;
+  } else if (regionMode === "bbox") {
+    if (!bboxRect) return res.status(400).json({ error: "Bbox region requires bbox=minLon,minLat,maxLon,maxLat" });
+    regionWkt = bboxToWkt(bboxRect);
+    lat = null; lon = null; radiusKm = null;
+  } else if (regionMode === "worldwide") {
+    lat = null; lon = null; radiusKm = null;
+  }
 
   if (!email && !phoneE164 && !gateway) return res.status(400).json({ error: "Email or phone is required" });
   if (deliveryMode !== "instant" && !email) return res.status(400).json({ error: "Digest alerts require an email address" });
@@ -233,8 +348,8 @@ module.exports = async (req, res) => {
   if (phoneInput && !phoneE164) return res.status(400).json({ error: "Enter a valid US phone number" });
   if (carrier && !CARRIER_GATEWAYS[carrier]) return res.status(400).json({ error: "Unsupported SMS carrier" });
   if (!Number.isFinite(minMag) || minMag < 0 || minMag > 10) return res.status(400).json({ error: "Invalid magnitude threshold" });
-  if ((lat !== null || lon !== null || radiusKm !== null) && (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusKm) || radiusKm <= 0)) {
-    return res.status(400).json({ error: "Location alerts require latitude, longitude, and radius_km" });
+  if (regionMode === "circle" && (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(radiusKm) || radiusKm <= 0)) {
+    return res.status(400).json({ error: "Circle alerts require latitude, longitude, and radius_km" });
   }
 
   const id = crypto.randomUUID();
@@ -245,9 +360,7 @@ module.exports = async (req, res) => {
   const manageUrl = `${baseUrl(req)}/api/manage?token=${manageToken}`;
   const unsubscribeUrl = `${baseUrl(req)}/api/unsubscribe?token=${unsubscribeToken}`;
   const confirmedAt = email ? null : new Date();
-  const scopeText = lat !== null && lon !== null && radiusKm !== null
-    ? `Within ${radiusKm} km of ${lat.toFixed(4)}, ${lon.toFixed(4)}`
-    : "Worldwide";
+  const scopeText = describeRegion(regionMode, lat, lon, radiusKm, polygonPoints, bboxRect);
 
   let client;
   try {
@@ -280,11 +393,16 @@ module.exports = async (req, res) => {
       `
       INSERT INTO alert_subscriptions (
         id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-        email_enabled, sms_enabled, delivery_mode, confirm_token, manage_token, unsubscribe_token, confirmed_at, account_id
+        email_enabled, sms_enabled, delivery_mode, confirm_token, manage_token, unsubscribe_token, confirmed_at, account_id,
+        region_mode, region_geom
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+      VALUES (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+        $17,
+        CASE WHEN $18::text IS NULL THEN NULL ELSE ST_GeogFromText($18) END
+      )
       `,
-      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, deliveryMode, confirmToken, manageToken, unsubscribeToken, confirmedAt, sessionUser?.id || null]
+      [id, email, phoneE164 || null, gateway, minMag, lat, lon, radiusKm, emailEnabled, smsEnabled, deliveryMode, confirmToken, manageToken, unsubscribeToken, confirmedAt, sessionUser?.id || null, regionMode, regionWkt]
     );
   } catch (err) {
     console.error("Subscribe error:", err);

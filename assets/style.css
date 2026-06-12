@@ -991,10 +991,19 @@ body::before {
   margin-top: 6px;
 }
 
-.builder-tool.active {
+.builder-tool.active,
+.sub-tool.active {
   border-color: var(--accent);
   color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.subscription-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
 }
 
 .aftershock-panel {

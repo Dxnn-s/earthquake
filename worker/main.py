@@ -638,30 +638,81 @@ def send_twilio_sms(payload: Dict[str, Any], recipients: Optional[List[str]] = N
 
 
 def subscription_matches(sub: Dict[str, Any], payload: Dict[str, Any]) -> bool:
+    """Magnitude + region check. Region filtering for polygon / bbox runs at the SQL
+    layer in load_matching_subscriptions; this function keeps a defensive check for
+    the legacy circle and worldwide modes so callers outside that loader stay safe.
+    """
     mag = payload.get("best_mag")
     if mag is None or float(mag) < float(sub["min_mag"]):
         return False
-    if sub.get("latitude") is None or sub.get("longitude") is None or sub.get("radius_km") is None:
+    mode = (sub.get("region_mode") or "").lower()
+    if not mode:
+        # Legacy row: infer from columns.
+        if sub.get("latitude") is None or sub.get("longitude") is None or sub.get("radius_km") is None:
+            mode = "worldwide"
+        else:
+            mode = "circle"
+    if mode == "worldwide":
         return True
     if payload.get("lat") is None or payload.get("lon") is None:
         return False
-    return haversine_km(float(sub["latitude"]), float(sub["longitude"]), float(payload["lat"]), float(payload["lon"])) <= float(sub["radius_km"])
+    if mode == "circle":
+        if sub.get("latitude") is None or sub.get("longitude") is None or sub.get("radius_km") is None:
+            return False
+        return haversine_km(
+            float(sub["latitude"]), float(sub["longitude"]),
+            float(payload["lat"]), float(payload["lon"]),
+        ) <= float(sub["radius_km"])
+    # bbox / polygon: SQL already verified ST_Intersects; trust it.
+    return True
 
 
 def load_matching_subscriptions(conn, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Spatial + magnitude filter at the SQL layer so polygon / bbox / circle /
+    worldwide all share one path. Event lat/lon may be None for catalog-only
+    payloads; in that case only worldwide subscriptions match.
+    """
+    event_lon = payload.get("lon")
+    event_lat = payload.get("lat")
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT id, email, phone_e164, sms_gateway, min_mag, latitude, longitude, radius_km,
-                   email_enabled, sms_enabled, unsubscribe_token, delivery_mode
+                   email_enabled, sms_enabled, unsubscribe_token, delivery_mode, region_mode
             FROM alert_subscriptions
             WHERE confirmed_at IS NOT NULL
               AND unsubscribed_at IS NULL
               AND paused_at IS NULL
               AND COALESCE(delivery_mode, 'instant') = 'instant'
               AND min_mag <= %s
+              AND (
+                COALESCE(region_mode, 'worldwide') = 'worldwide'
+                OR (
+                  COALESCE(region_mode, 'circle') = 'circle'
+                  AND latitude IS NOT NULL AND longitude IS NOT NULL AND radius_km IS NOT NULL
+                  AND %s IS NOT NULL AND %s IS NOT NULL
+                  AND ST_DWithin(
+                    ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography,
+                    ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography,
+                    radius_km * 1000
+                  )
+                )
+                OR (
+                  region_mode IN ('bbox', 'polygon')
+                  AND region_geom IS NOT NULL
+                  AND %s IS NOT NULL AND %s IS NOT NULL
+                  AND ST_Intersects(
+                    region_geom,
+                    ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography
+                  )
+                )
+              )
             """,
-            (payload.get("best_mag") or 0,),
+            (
+                payload.get("best_mag") or 0,
+                event_lon, event_lat, event_lon, event_lat,
+                event_lon, event_lat, event_lon, event_lat,
+            ),
         )
         rows = cur.fetchall() or []
     return [row for row in rows if subscription_matches(row, payload)]
@@ -853,7 +904,8 @@ def load_due_digest_subscriptions(conn) -> List[Dict[str, Any]]:
         cur.execute(
             """
             SELECT id, email, min_mag, latitude, longitude, radius_km, manage_token, unsubscribe_token,
-                   delivery_mode, last_digest_sent_at
+                   delivery_mode, last_digest_sent_at, region_mode,
+                   ST_AsEWKT(region_geom) AS region_geom_ewkt
             FROM alert_subscriptions
             WHERE confirmed_at IS NOT NULL
               AND unsubscribed_at IS NULL
@@ -876,7 +928,11 @@ def load_due_digest_subscriptions(conn) -> List[Dict[str, Any]]:
 def load_digest_events(conn, sub: Dict[str, Any], since: dt.datetime) -> List[Dict[str, Any]]:
     params: List[Any] = [since, sub.get("min_mag") or 0]
     location_filter = ""
-    if sub.get("latitude") is not None and sub.get("longitude") is not None and sub.get("radius_km") is not None:
+    mode = (sub.get("region_mode") or "").lower()
+    # Infer legacy rows that pre-date region_mode.
+    if not mode:
+        mode = "circle" if (sub.get("latitude") is not None and sub.get("longitude") is not None and sub.get("radius_km") is not None) else "worldwide"
+    if mode == "circle" and sub.get("latitude") is not None and sub.get("longitude") is not None and sub.get("radius_km") is not None:
         location_filter = """
           AND ST_DWithin(
             geom,
@@ -885,6 +941,14 @@ def load_digest_events(conn, sub: Dict[str, Any], since: dt.datetime) -> List[Di
           )
         """
         params.extend([sub["longitude"], sub["latitude"], sub["radius_km"]])
+    elif mode in ("bbox", "polygon") and sub.get("region_geom_ewkt"):
+        location_filter = """
+          AND ST_Intersects(
+            ST_GeogFromText(%s),
+            geom
+          )
+        """
+        params.append(sub["region_geom_ewkt"])
     with conn.cursor() as cur:
         cur.execute(
             f"""

@@ -134,10 +134,16 @@ ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS delivery_mode TEXT NOT 
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS last_digest_sent_at TIMESTAMPTZ;
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+-- Polygon / bbox alert regions; see 005_polygon_alerts.sql for rationale and constraints.
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS region_mode TEXT DEFAULT 'worldwide';
+ALTER TABLE alert_subscriptions ADD COLUMN IF NOT EXISTS region_geom GEOGRAPHY(POLYGON, 4326);
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_confirmed
     ON alert_subscriptions (confirmed_at)
     WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL AND paused_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_min_mag ON alert_subscriptions (min_mag);
+CREATE INDEX IF NOT EXISTS idx_alert_subscriptions_region_geom
+    ON alert_subscriptions USING GIST (region_geom)
+    WHERE region_geom IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS user_accounts (
     id UUID PRIMARY KEY,
