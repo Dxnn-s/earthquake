@@ -2489,7 +2489,7 @@
     const magPlus = normalized.match(/(?:m|mag(?:nitude)?\s*)(\d+(?:\.\d+)?)\s*(?:\+|and above|and up|and higher|or higher|or above|or more|or greater|plus)/i);
     const minMag = magPlus || normalized.match(/(?:above|over|greater than|at least|starting from|from|min(?:imum)?(?: magnitude)?|magnitude\s*(?:>=|>|over))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
     const maxMag = normalized.match(/(?:below|under|less than|no more than|up to|max(?:imum)?(?: magnitude)?|magnitude\s*(?:<=|<|under))\s*(?:m|mag)?\s*(\d+(?:\.\d+)?)/i);
-    const rangeMag = normalized.match(/(?:between|from)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)\s*(?:and|to|-|–|—)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)/i);
+    const rangeMag = normalized.match(/(?:between|from)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)\s*(?:and|to|-|–|—|through)\s*(?:m|mag(?:nitude)?\s*)?(\d+(?:\.\d+)?)/i);
     if (rangeMag) {
       parsed.minMag = Number(rangeMag[1]);
       parsed.maxMag = Number(rangeMag[2]);
@@ -2497,9 +2497,17 @@
       if (minMag) parsed.minMag = Number(minMag[1]);
       if (maxMag) parsed.maxMag = Number(maxMag[1]);
     }
+    // Postfix range: "4 mag to 7 magni", "M4 magnitude to M7 magni", "3 through 5 mag"
+    if (parsed.minMag == null && parsed.maxMag == null) {
+      const rangePostfix = normalized.match(/\b(?:m\s*)?(\d+(?:\.\d+)?)\s*(?:m|mag(?:ni(?:tude)?)?)\s*(?:to|through|-|–|—|until)\s*(?:m\s*)?(\d+(?:\.\d+)?)\s*(?:m|mag(?:ni(?:tude)?)?)?\b/i);
+      if (rangePostfix) {
+        parsed.minMag = Number(rangePostfix[1]);
+        parsed.maxMag = Number(rangePostfix[2]);
+      }
+    }
     // Bare "magnitude 5" with no qualifier -> treat as floor
     if (parsed.minMag == null && parsed.maxMag == null) {
-      const bare = normalized.match(/\b(?:m|mag(?:nitude)?)\s*(\d+(?:\.\d+)?)\b/i);
+      const bare = normalized.match(/\b(?:m|mag(?:ni(?:tude)?)?)\s*(\d+(?:\.\d+)?)\b/i);
       if (bare) parsed.minMag = Number(bare[1]);
     }
 
@@ -2646,6 +2654,8 @@
         body: JSON.stringify({ query: text }),
       });
       const data = await res.json().catch(() => null);
+      if (res.status === 503) return { source: 'llm-not-configured' };
+      if (res.status === 502) return { source: 'llm-upstream-error', detail: data?.error || '' };
       if (!data) return { source: 'llm-unavailable' };
       if (data.ok === true) return { source: 'llm', parsed: adaptLLMResult(data) };
       if (data.ok === false && res.status === 200) {
@@ -2653,8 +2663,16 @@
       }
       return { source: 'llm-unavailable' };
     } catch (_) {
-      return { source: 'llm-unavailable' };
+      return { source: 'llm-network-error' };
     }
+  }
+
+  function fallbackReasonLabel(llmResultSource) {
+    if (llmResultSource === 'llm-not-configured') return 'LLM not configured';
+    if (llmResultSource === 'llm-upstream-error') return 'LLM upstream error';
+    if (llmResultSource === 'llm-network-error') return 'LLM unreachable';
+    if (llmResultSource === 'llm-rejected') return 'LLM rejected';
+    return 'LLM unavailable';
   }
 
   async function applyNaturalQuery() {
@@ -2663,11 +2681,13 @@
     const llmResult = await tryLLMParse(text);
     let parsed;
     let source = 'rules';
+    let fallbackReason = '';
     if (llmResult.source === 'llm') {
       parsed = llmResult.parsed;
       source = 'llm';
     } else {
       parsed = parseNaturalQuery(text);
+      fallbackReason = fallbackReasonLabel(llmResult.source);
       if (parsed.error && llmResult.source === 'llm-rejected') {
         setNaturalStatus(llmResult.error, true);
         return;
@@ -2716,7 +2736,7 @@
     }
     if (parsed.location) parts.push(parsed.location.label);
     if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
-    const via = source === 'llm' ? ' · AI' : ' · rules';
+    const via = source === 'llm' ? ' · AI' : (fallbackReason ? ` · rules (${fallbackReason})` : ' · rules');
     const statusBits = [`Applied${via}: ${parts.join(', ')}.`];
     if (source === 'llm' && parsed.interpretation) {
       statusBits.push(`Read as: "${parsed.interpretation}"`);

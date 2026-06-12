@@ -43,16 +43,19 @@ Unsafe, off-topic, or empty:
 { "ok": false, "error": "<brief reason>" }
 
 RULES:
-- Read-only earthquake catalog filters only. Reject anything mentioning INSERT/DELETE/UPDATE/admin/users/SQL/credentials/secrets.
+- Read-only earthquake catalog filters only. Reject ONLY if the input mentions INSERT/DELETE/UPDATE/admin/users/SQL/credentials/secrets, OR is completely off-topic (weather, restaurants, jokes). Never reject for typos or weird phrasing.
+- BE FORGIVING WITH SPELLING. "jaipan" = Japan. "caliornia" = California. "chille" = Chile. "indonisia" = Indonesia. "magntude" = magnitude. Always try to map fuzzy spellings to the closest real region or filter before giving up. Note the correction in "interpretation".
+- BE FORGIVING WITH PHRASING. "M4 mag to M7 magni" = range 4 to 7. "from 5 going up" = minMag 5. "no more than 6" = maxMag 6. "3 through 5" = range 3-5. The user may put unit words ("mag", "magnitude", "magni", "m") before or after numbers in any combination.
 - minMag is the floor (>=). maxMag is the ceiling (<=). Magnitudes are 0 to 10.
 - Use lookbackHours for relative time (last 24h=24, past week=168, last month=720).
 - Use startDate/endDate together for absolute time. Format YYYY-MM-DD.
 - "yesterday" = both startDate and endDate set to yesterday's date.
-- Named regions (e.g. "Japan", "California", "ring of fire", "Chile") go in locationName.
+- Named regions (e.g. "Japan", "California", "ring of fire", "Chile") go in locationName. Use the canonical English spelling, not the user's typo.
 - For specific coordinates, set lat + lon.
 - "near me" / "nearby" -> geolocate=true.
 - "worldwide" / "global" -> worldwide=true.
 - If user gives a radius like "within 200km", set radiusKm.
+- Extract EVERY filter you can. If unsure about one, still emit the others.
 
 EXAMPLES:
 Input: "M5+ near Japan last 7 days, top 200"
