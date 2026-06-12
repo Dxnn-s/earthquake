@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>USGS Earthquake Data Explorer</title>
-    <link rel="stylesheet" href="assets/style.css?v=20260513-light-field-v2" />
+    <link rel="stylesheet" href="assets/style.css?v=20260611-quiet-home" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
@@ -18,14 +18,6 @@
   </head>
   <body>
     <canvas id="seismicShader" class="seismic-shader" aria-hidden="true"></canvas>
-    <svg class="svg-filters" aria-hidden="true" focusable="false">
-      <filter id="liquidText">
-        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.04" numOctaves="2" seed="8" result="liquidNoise">
-          <animate attributeName="baseFrequency" dur="9s" values="0.012 0.04;0.026 0.022;0.012 0.04" repeatCount="indefinite" />
-        </feTurbulence>
-        <feDisplacementMap in="SourceGraphic" in2="liquidNoise" scale="5" />
-      </filter>
-    </svg>
     <header class="app-header">
       <div class="header-content">
         <div>
@@ -137,34 +129,33 @@
     <section id="tab-home" class="tab-panel active" data-panel="home">
     <section class="visual-home" aria-labelledby="visualHomeTitle">
       <div class="visual-home-copy">
-        <p class="visual-kicker">Live seismic intelligence</p>
-        <h2 id="visualHomeTitle" class="liquid-wordmark">Earthquake Signal Atlas</h2>
-        <p class="visual-lede">A live USGS dashboard for tracking earthquake activity, alert rules, worker health, and exploratory forecasting.</p>
+        <h2 id="visualHomeTitle" class="visual-title">Earthquakes, live</h2>
+        <p class="visual-lede">A live view of USGS events. Set alerts. Explore forecasts.</p>
         <div class="visual-actions">
-          <button id="homeEnterDashboard" class="test-btn primary" type="button">Open Dashboard</button>
-          <button id="homeOpenAlerts" class="btn-ghost" type="button">Create Alert</button>
+          <button id="homeEnterDashboard" class="link-action" type="button">Open dashboard <span aria-hidden="true">→</span></button>
+          <button id="homeOpenAlerts" class="link-action" type="button">Create alert <span aria-hidden="true">→</span></button>
         </div>
         <div class="visual-glass-grid">
-          <div class="liquid-glass-card" data-tilt-card>
-            <span>Realtime</span>
-            <strong>USGS ingest</strong>
-            <small>Worker status, database freshness, and latest event tracking.</small>
+          <div class="home-card">
+            <span>Ingest</span>
+            <strong>USGS, every minute</strong>
+            <small>Worker status, database freshness, latest event.</small>
           </div>
-          <div class="liquid-glass-card" data-tilt-card>
-            <span>Personal</span>
-            <strong>Email + SMS alerts</strong>
-            <small>Instant, daily, or weekly rules with radius filtering.</small>
+          <div class="home-card">
+            <span>Alerts</span>
+            <strong>Email and SMS</strong>
+            <small>Instant, daily, or weekly. Radius filter optional.</small>
           </div>
-          <div class="liquid-glass-card" data-tilt-card>
-            <span>Analysis</span>
-            <strong>Forecast lab</strong>
-            <small>Baseline ML-compatible prediction surface for future equations.</small>
+          <div class="home-card">
+            <span>Forecast</span>
+            <strong>Baseline rate model</strong>
+            <small>Drop-in surface for future equations.</small>
           </div>
         </div>
       </div>
       <div class="visual-orbit">
-        <canvas id="homeGlobe" aria-label="Animated seismic globe"></canvas>
-        <div class="orbit-readout liquid-glass-card" data-tilt-card>
+        <canvas id="homeGlobe" aria-label="Earth with recent events"></canvas>
+        <div class="orbit-readout home-card">
           <span>Signal density</span>
           <strong id="homeSignalCount">Loading</strong>
           <small id="homeSignalMeta">Waiting for live events.</small>
@@ -940,8 +931,8 @@
 
     <footer class="app-footer"></footer>
 
-    <script src="assets/seismic-shader.js?v=20260513-light-field-v3"></script>
-    <script src="assets/home-visuals.js?v=20260514-mag-scale"></script>
+    <script src="assets/seismic-shader.js?v=20260611-quiet"></script>
+    <script src="assets/home-visuals.js?v=20260611-quiet"></script>
     <script src="assets/app.js?v=20260514-map-scale-v2"></script>
   </body>
   </html>
