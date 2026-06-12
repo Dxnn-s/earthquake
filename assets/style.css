@@ -152,12 +152,7 @@ body::before {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  padding: 8px 4px 24px;
-}
-
-.visual-home-copy .visual-glass-grid {
-  margin-top: auto;
-  padding-top: 32px;
+  padding: 56px 28px 32px;
 }
 
 .visual-title {
