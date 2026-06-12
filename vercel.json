@@ -1,5 +1,8 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/parse-query", "destination": "/api/health" }
+  ],
   "headers": [
     {
       "source": "/embed(.*)",

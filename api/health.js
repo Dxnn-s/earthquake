@@ -1,9 +1,17 @@
-// Vercel serverless API health check endpoint
-// Tests database connectivity without exposing sensitive data
+// Vercel serverless API health check endpoint (GET /api/health) and
+// co-mounted natural-language query parser (POST /api/parse-query,
+// routed here via vercel.json rewrite to stay under the Hobby tier's
+// 12-function cap).
 
 const { getPool } = require("../lib/db");
+const { handle: handleParseQuery } = require("../lib/parse-query");
 
 module.exports = async (req, res) => {
+  // Method dispatch: POST = LLM parser, GET (or anything else) = health check.
+  if (req.method === 'POST') {
+    return handleParseQuery(req, res);
+  }
+
   const health = {
     status: 'ok',
     timestamp: new Date().toISOString(),
