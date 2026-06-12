@@ -133,12 +133,12 @@ body::before {
 }
 
 .visual-home {
-  width: min(1100px, calc(100% - 24px));
-  min-height: min(760px, calc(100vh - 150px));
+  width: min(1320px, calc(100% - 32px));
+  min-height: min(720px, calc(100vh - 150px));
   margin: 18px auto;
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(360px, 1.05fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(380px, 0.95fr);
+  gap: 32px;
   align-items: stretch;
 }
 
@@ -151,8 +151,13 @@ body::before {
 .visual-home-copy {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 28px 4px;
+  justify-content: flex-start;
+  padding: 8px 4px 24px;
+}
+
+.visual-home-copy .visual-glass-grid {
+  margin-top: auto;
+  padding-top: 32px;
 }
 
 .visual-title {
@@ -251,8 +256,38 @@ body::before {
   min-height: 560px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: transparent;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(45, 212, 191, 0.14), transparent 32%),
+    rgba(10, 14, 20, 0.38);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(16px);
   overflow: hidden;
+}
+
+.visual-orbit::before,
+.visual-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.visual-orbit::before {
+  z-index: 1;
+  background:
+    linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 7px);
+  mix-blend-mode: screen;
+  opacity: 0.35;
+  transform: translateX(-38%);
+  animation: orbit-scan 9s ease-in-out infinite;
+}
+
+.visual-orbit::after {
+  z-index: 2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -36px 80px rgba(0, 0, 0, 0.2);
 }
 
 #homeGlobe {
@@ -319,6 +354,11 @@ body::before {
   min-height: 90px;
 }
 
+@keyframes orbit-scan {
+  0%, 100% { transform: translateX(-38%); opacity: 0.18; }
+  50% { transform: translateX(38%); opacity: 0.38; }
+}
+
 @keyframes light-field-drift {
   from { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0; }
   to { background-position: 0 0, 0 0, 0 0, 28px 18px, -20px 24px, 0 0; }
@@ -332,12 +372,23 @@ body::before {
   border-color: rgba(93, 112, 132, 0.22);
 }
 
+[data-theme="light"] .visual-orbit {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(13, 148, 136, 0.14), transparent 32%),
+    rgba(255, 255, 255, 0.5);
+}
+
+[data-theme="light"] .visual-orbit::before {
+  opacity: 0.22;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .seismic-shader {
     display: none;
   }
 
   .link-action span,
+  .visual-orbit::before,
   [data-theme="light"] body::before {
     animation: none;
     transition: none;
