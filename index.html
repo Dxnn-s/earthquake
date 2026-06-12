@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>USGS Earthquake Data Explorer</title>
-    <link rel="stylesheet" href="assets/style.css?v=20260612-fill" />
+    <link rel="stylesheet" href="assets/style.css?v=20260612e" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
@@ -148,23 +148,6 @@
           <ul id="homeRecentList" class="home-recent-list">
             <li class="home-recent-loading">Loading…</li>
           </ul>
-        </div>
-        <div class="visual-glass-grid">
-          <div class="home-card">
-            <span>Ingest</span>
-            <strong>USGS, every minute</strong>
-            <small>Worker status, database freshness, latest event.</small>
-          </div>
-          <div class="home-card">
-            <span>Alerts</span>
-            <strong>Email and SMS</strong>
-            <small>Instant, daily, or weekly. Radius filter optional.</small>
-          </div>
-          <div class="home-card">
-            <span>Forecast</span>
-            <strong>Baseline rate model</strong>
-            <small>Drop-in surface for future equations.</small>
-          </div>
         </div>
         <p class="home-meta">Sourced from USGS · 48-hour hot window · clustered at 5 s / 15 km</p>
       </div>
@@ -946,8 +929,9 @@
 
     <footer class="app-footer"></footer>
 
-    <script src="assets/seismic-shader.js?v=20260611-quiet"></script>
-    <script src="assets/home-visuals.js?v=20260612-lift"></script>
-    <script src="assets/app.js?v=20260612-llm-typo"></script>
+    <!-- All asset cache-bust params share one suffix; bump in lockstep when shipping. -->
+    <script src="assets/seismic-shader.js?v=20260612e"></script>
+    <script src="assets/home-visuals.js?v=20260612e"></script>
+    <script src="assets/app.js?v=20260612e"></script>
   </body>
   </html>

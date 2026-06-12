@@ -2667,27 +2667,17 @@
     }
   }
 
-  function fallbackReasonLabel(llmResultSource) {
-    if (llmResultSource === 'llm-not-configured') return 'LLM not configured';
-    if (llmResultSource === 'llm-upstream-error') return 'LLM upstream error';
-    if (llmResultSource === 'llm-network-error') return 'LLM unreachable';
-    if (llmResultSource === 'llm-rejected') return 'LLM rejected';
-    return 'LLM unavailable';
-  }
-
   async function applyNaturalQuery() {
     const text = customEls.naturalQuery?.value || '';
     setNaturalStatus('Parsing…');
     const llmResult = await tryLLMParse(text);
     let parsed;
     let source = 'rules';
-    let fallbackReason = '';
     if (llmResult.source === 'llm') {
       parsed = llmResult.parsed;
       source = 'llm';
     } else {
       parsed = parseNaturalQuery(text);
-      fallbackReason = fallbackReasonLabel(llmResult.source);
       if (parsed.error && llmResult.source === 'llm-rejected') {
         setNaturalStatus(llmResult.error, true);
         return;
@@ -2736,7 +2726,7 @@
     }
     if (parsed.location) parts.push(parsed.location.label);
     if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
-    const via = source === 'llm' ? ' · AI' : (fallbackReason ? ` · rules (${fallbackReason})` : ' · rules');
+    const via = source === 'llm' ? ' · AI' : ' · rules';
     const statusBits = [`Applied${via}: ${parts.join(', ')}.`];
     if (source === 'llm' && parsed.interpretation) {
       statusBits.push(`Read as: "${parsed.interpretation}"`);

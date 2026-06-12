@@ -339,12 +339,6 @@ body::before {
   line-height: 1.5;
 }
 
-.visual-glass-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 28px;
-}
 
 .home-card {
   position: relative;
@@ -2813,10 +2807,6 @@ body::before {
 
   .visual-lede {
     font-size: 15px;
-  }
-
-  .visual-glass-grid {
-    grid-template-columns: 1fr;
   }
 
   .visual-orbit {
