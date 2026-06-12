@@ -85,8 +85,16 @@ function deliveryLabel(value) {
 }
 
 function alertScope(sub) {
-  if (sub.latitude == null || sub.longitude == null || sub.radius_km == null) return "Worldwide";
-  return `Within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(4)}, ${Number(sub.longitude).toFixed(4)}`;
+  const mode = (sub.region_mode || "").toLowerCase();
+  if (mode === "polygon") {
+    const n = Number(sub.region_vertex_count);
+    return Number.isFinite(n) && n > 0 ? `Custom polygon (${n} vertices)` : "Custom polygon";
+  }
+  if (mode === "bbox") return "Bounding box";
+  if (sub.latitude != null && sub.longitude != null && sub.radius_km != null) {
+    return `Within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(4)}, ${Number(sub.longitude).toFixed(4)}`;
+  }
+  return "Worldwide";
 }
 
 function testAlertText(sub) {
@@ -342,6 +350,9 @@ function page({ req, sub, token, message = "", error = "" }) {
             <fieldset>
               <legend>Location Filter</legend>
               <p>Leave latitude, longitude, and radius blank for worldwide alerts.</p>
+              ${(sub.region_mode === "polygon" || sub.region_mode === "bbox") ? `
+              <p class="preview"><strong>Current area: ${alertScope(sub)}.</strong> Saving lat/lon/radius here will replace the custom shape with a circle.</p>
+              ` : ""}
               <div class="grid three">
                 <label>Latitude
                   <input type="number" name="latitude" step="0.0001" value="${escapeHtml(sub.latitude ?? "")}" />
@@ -491,6 +502,8 @@ function publicSubscription(row) {
     latitude: row.latitude,
     longitude: row.longitude,
     radius_km: row.radius_km,
+    region_mode: row.region_mode || null,
+    region_vertex_count: row.region_vertex_count ?? null,
     delivery_mode: row.delivery_mode || "instant",
     confirmed_at: row.confirmed_at,
     paused_at: row.paused_at,
@@ -524,7 +537,11 @@ async function handleAuth(req, res, client) {
     const { rows } = await client.query(
       `
       SELECT id, email, phone_e164, min_mag, latitude, longitude, radius_km,
-             delivery_mode, confirmed_at, paused_at, created_at, manage_token
+             delivery_mode, confirmed_at, paused_at, created_at, manage_token,
+             region_mode,
+             CASE WHEN region_geom IS NULL THEN NULL
+                  ELSE ST_NPoints(region_geom::geometry) - 1
+             END AS region_vertex_count
       FROM alert_subscriptions
       WHERE account_id = $1
         AND unsubscribed_at IS NULL
@@ -661,7 +678,10 @@ function inferCarrier(row) {
 async function loadSubscription(client, token) {
   const { rows } = await client.query(
     `
-    SELECT *
+    SELECT *,
+           CASE WHEN region_geom IS NULL THEN NULL
+                ELSE ST_NPoints(region_geom::geometry) - 1
+           END AS region_vertex_count
     FROM alert_subscriptions
     WHERE manage_token = $1 OR (manage_token IS NULL AND unsubscribe_token = $1)
     LIMIT 1
@@ -781,6 +801,9 @@ module.exports = async (req, res) => {
     }
     if (error) return res.status(400).send(page({ req, sub, token, error }));
 
+    // Saving lat/lon/radius via this form always normalizes back to circle/worldwide
+    // and clears any prior polygon/bbox geometry. The polygon picker lives on the
+    // create-subscription page only.
     const { rows } = await client.query(
       `
       UPDATE alert_subscriptions
@@ -795,6 +818,11 @@ module.exports = async (req, res) => {
           sms_enabled = ($3 IS NOT NULL OR $4 IS NOT NULL),
           delivery_mode = $9,
           paused_at = CASE WHEN $10 THEN COALESCE(paused_at, NOW()) ELSE NULL END,
+          region_mode = CASE
+            WHEN $6 IS NOT NULL AND $7 IS NOT NULL AND $8 IS NOT NULL THEN 'circle'
+            ELSE 'worldwide'
+          END,
+          region_geom = NULL,
           updated_at = NOW()
       WHERE id = $1
       RETURNING *

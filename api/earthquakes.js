@@ -3,6 +3,7 @@
 
 const { getPool } = require("../lib/db");
 const { parseLimit, parseNumber } = require("../lib/http");
+const { parseBbox, parsePolygon } = require("../lib/geo");
 
 module.exports = async (req, res) => {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -16,40 +17,6 @@ module.exports = async (req, res) => {
   const conds = [];
   const params = [];
 
-  // Spatial helpers
-  const parseBbox = (raw) => {
-    if (!raw) return null;
-    const parts = String(raw).split(",").map((v) => Number(v));
-    if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) return null;
-    const [minLon, minLat, maxLon, maxLat] = parts;
-    if (minLat < -90 || maxLat > 90 || minLat > maxLat) return null;
-    if (minLon < -360 || maxLon > 360 || minLon > maxLon) return null;
-    return { minLon, minLat, maxLon, maxLat };
-  };
-
-  const parsePolygon = (raw) => {
-    if (!raw) return null;
-    // Accept "lon,lat;lon,lat;..." (preferred) or "lon,lat,lon,lat,..." flat
-    let pairs;
-    if (String(raw).includes(";")) {
-      pairs = String(raw).split(";").map((p) => p.split(",").map(Number));
-    } else {
-      const flat = String(raw).split(",").map(Number);
-      if (flat.length % 2 !== 0) return null;
-      pairs = [];
-      for (let i = 0; i < flat.length; i += 2) pairs.push([flat[i], flat[i + 1]]);
-    }
-    if (pairs.length < 3 || pairs.length > 200) return null;
-    for (const p of pairs) {
-      if (p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
-      if (p[0] < -360 || p[0] > 360 || p[1] < -90 || p[1] > 90) return null;
-    }
-    // Close ring if needed
-    const first = pairs[0];
-    const last = pairs[pairs.length - 1];
-    if (first[0] !== last[0] || first[1] !== last[1]) pairs.push([first[0], first[1]]);
-    return pairs;
-  };
 
   if (start) {
     params.push(start);

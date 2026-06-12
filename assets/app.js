@@ -2178,9 +2178,14 @@
     subs.forEach(sub => {
       const div = document.createElement('div');
       div.className = 'account-rule';
-      const scope = sub.latitude != null && sub.longitude != null && sub.radius_km != null
-        ? `within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(3)}, ${Number(sub.longitude).toFixed(3)}`
-        : 'worldwide';
+      const mode = (sub.region_mode || '').toLowerCase();
+      const scope = mode === 'polygon'
+        ? (Number.isFinite(Number(sub.region_vertex_count)) ? `custom polygon (${Number(sub.region_vertex_count)} vertices)` : 'custom polygon')
+        : mode === 'bbox'
+          ? 'bounding box'
+          : (sub.latitude != null && sub.longitude != null && sub.radius_km != null
+              ? `within ${Number(sub.radius_km).toFixed(0)} km of ${Number(sub.latitude).toFixed(3)}, ${Number(sub.longitude).toFixed(3)}`
+              : 'worldwide');
       const stateText = sub.paused_at ? 'Paused' : (sub.confirmed_at ? 'Active' : 'Pending confirmation');
       div.innerHTML = `
         <div>

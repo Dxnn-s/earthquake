@@ -46,9 +46,12 @@ Using the Supabase DB from Vercel
   - `start`, `end` (ISO timestamps, UTC)
   - `minmag`, `maxmag` (numbers)
   - `lat`, `lon`, `radius_km` (for ST_DWithin geo filter)
+  - `bbox=minLon,minLat,maxLon,maxLat` (rectangle via ST_MakeEnvelope)
+  - `polygon=lon,lat;lon,lat;…` (3-200 vertices via ST_GeogFromText)
   - `limit` (default 200, max 2000)
   - `format=geojson` to get a FeatureCollection; otherwise returns `{ data, count }`.
 - Example: `/api/earthquakes?minmag=5&lat=35&lon=140&radius_km=500&format=geojson`
+- Polygon/bbox shape parsing is shared with `/api/subscribe` via `lib/geo.js`.
 
 Quick start (CSV only, no DB)
 -----------------------------
@@ -97,10 +100,21 @@ Alert channels
 Per-subscriber alerts
 ---------------------
 - The dashboard includes a no-login subscription form backed by `/api/subscribe`, `/api/confirm`, and `/api/unsubscribe`.
-- Subscribers can set their own minimum magnitude and optional latitude/longitude/radius filter.
+- Subscribers can set their own minimum magnitude and a region in one of four modes:
+  - **Worldwide** — no spatial filter
+  - **Circle** — latitude / longitude / radius_km (legacy, still the default)
+  - **Bounding box** — pass `bbox=minLon,minLat,maxLon,maxLat` to `/api/subscribe`
+  - **Polygon** — pass `polygon=lon,lat;lon,lat;…` (3-200 vertices) to `/api/subscribe`
+- `region_mode` is inferred from the inputs when omitted; sending it explicitly is fine. Bbox and polygon shapes are stored as PostGIS `GEOGRAPHY(POLYGON, 4326)`. The worker matches events against every region mode in a single SQL query (ST_DWithin for circle, ST_Intersects for bbox/polygon).
 - Email subscriptions require confirmation. Phone-only subscriptions are active immediately.
 - The worker checks confirmed subscriptions after each V1 update and records deliveries in `subscription_alerts_sent` to prevent duplicate messages.
-- The scheduled GitHub Actions worker applies `db/migrations/003_alert_subscriptions.sql` before ingesting so the subscription tables stay available.
+- The scheduled GitHub Actions worker applies `db/migrations/003_alert_subscriptions.sql` and `db/migrations/005_polygon_alerts.sql` before ingesting so the subscription tables stay available.
+
+Natural-language query parser
+-----------------------------
+- The Query Builder accepts free-form English (e.g. `M5+ in Japan past 7 days, top 200`).
+- `/api/parse-query` calls Groq's free Llama tier when `GROQ_API_KEY` is set; otherwise the client silently falls back to a regex parser. Status line shows `Applied · AI:` or `Applied · rules:` so you can tell which path ran.
+- The serverless function lives at `lib/parse-query.js` and is mounted under `/api/health` via a `vercel.json` rewrite, keeping the project under the Hobby tier's 12-function cap.
 
 Analysis forecasts
 ------------------
