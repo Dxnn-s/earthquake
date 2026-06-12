@@ -31,6 +31,51 @@
     });
   });
 
+  function parseEarthquakeResponse(data) {
+    if (Array.isArray(data?.data)) return data.data;
+    if (Array.isArray(data?.features)) {
+      return data.features.map(feature => {
+        const coords = feature.geometry?.coordinates || [];
+        return {
+          ...(feature.properties || {}),
+          v1_id: feature.id || feature.properties?.id || feature.properties?.code || null,
+          longitude: coords[0],
+          latitude: coords[1],
+          depth: coords[2] ?? feature.properties?.depth,
+          mag: feature.properties?.mag,
+        };
+      });
+    }
+    return [];
+  }
+
+  const homeDataPromise = (async () => {
+    try {
+      const res = await fetch('/api/earthquakes?limit=180', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return parseEarthquakeResponse(data);
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  homeDataPromise.then(rows => {
+    if (rows == null) {
+      const list = document.getElementById('homeRecentList');
+      if (list) list.innerHTML = '<li class="home-recent-loading">Could not load events.</li>';
+      const stat24 = document.getElementById('statEvents24');
+      const statStrong = document.getElementById('statStrongest');
+      const statLatest = document.getElementById('statLatest');
+      if (stat24) stat24.textContent = 'offline';
+      if (statStrong) statStrong.textContent = 'offline';
+      if (statLatest) statLatest.textContent = 'offline';
+      return;
+    }
+    updateHomeStats(rows);
+    renderHomeRecent(rows);
+  });
+
   if (!globeCanvas || !window.THREE || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     if (signalCount) signalCount.textContent = 'Visual idle';
     if (signalMeta) signalMeta.textContent = '3D globe is unavailable or motion is reduced.';
@@ -755,31 +800,13 @@
   }
 
   async function loadSignals() {
-    try {
-      const res = await fetch('/api/earthquakes?limit=180', { cache: 'no-store' });
-      const data = await res.json();
-      const rows = Array.isArray(data.data)
-        ? data.data
-        : (Array.isArray(data.features) ? data.features.map(feature => {
-          const coords = feature.geometry?.coordinates || [];
-          return {
-            ...(feature.properties || {}),
-            v1_id: feature.id || feature.properties?.id || feature.properties?.code || null,
-            longitude: coords[0],
-            latitude: coords[1],
-            depth: coords[2] ?? feature.properties?.depth,
-            mag: feature.properties?.mag,
-          };
-        }) : []);
-      updateEventPoints(rows);
-      updateHomeStats(rows);
-      renderHomeRecent(rows);
-    } catch (_) {
+    const rows = await homeDataPromise;
+    if (!rows) {
       if (signalCount) signalCount.textContent = 'Offline';
       if (signalMeta) signalMeta.textContent = 'Globe is running without live event points.';
-      const list = document.getElementById('homeRecentList');
-      if (list) list.innerHTML = '<li class="home-recent-loading">Could not load events.</li>';
+      return;
     }
+    updateEventPoints(rows);
   }
 
   function resize() {
