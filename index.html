@@ -657,7 +657,7 @@
         <div class="nl-query-box">
           <label for="naturalQuery">Describe your search in plain English</label>
           <textarea id="naturalQuery" rows="3" placeholder="Try: &quot;magnitude 5 and up near Japan since yesterday&quot; or &quot;M4 to M7 last 30 days in California, top 200&quot;"></textarea>
-          <p class="field-hint">Rule-based parser (no LLM). Recognises magnitudes (M5+, between M4 and M7), time ("today", "yesterday", "last 12h", "past 3 weeks", "since 2026-05-01"), locations (Japan, California, Chile…), radius (within 200km), and a result limit. Rejects SQL or admin commands.</p>
+          <p class="field-hint">AI-assisted (Llama via Groq) with a rule-based fallback. Recognises magnitudes (M5+, between M4 and M7), time ("today", "yesterday", "last 12h", "past 3 weeks", "since 2026-05-01"), locations (Japan, California, Chile…), radius (within 200km), and a result limit. Rejects SQL or admin commands.</p>
           <div class="nl-query-actions">
             <button id="naturalApply" class="btn-ghost" type="button">Apply to Builder</button>
             <span id="naturalQueryStatus" class="muted"></span>
@@ -948,6 +948,6 @@
 
     <script src="assets/seismic-shader.js?v=20260611-quiet"></script>
     <script src="assets/home-visuals.js?v=20260612-lift"></script>
-    <script src="assets/app.js?v=20260514-map-scale-v2"></script>
+    <script src="assets/app.js?v=20260612-llm"></script>
   </body>
   </html>

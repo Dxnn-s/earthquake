@@ -1,0 +1,207 @@
+// POST /api/parse-query
+// Body: { query: string }
+// Returns either { ok: true, ...filters } or { ok: false, error }.
+// Uses Groq's free Llama tier. If GROQ_API_KEY is unset or upstream errors,
+// returns a 503/502 so the client falls back to its regex parser.
+
+const BLOCKLIST = [
+  'delete', 'drop', 'truncate', 'insert', 'update', 'alter', 'create',
+  'replace', 'merge', 'grant', 'revoke', 'execute', 'exec', 'copy',
+  'vacuum', 'wipe', 'remove records', 'clear table', 'delete table',
+  'drop table', 'schema', 'password', 'secret', 'token',
+];
+
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const MODEL = process.env.GROQ_PARSE_MODEL || 'llama-3.3-70b-versatile';
+const FALLBACK_MODEL = 'llama-3.1-8b-instant';
+
+function systemPrompt(today) {
+  return `You convert plain-English earthquake search requests into a strict JSON object for a USGS catalog viewer. Today (UTC) is ${today}.
+
+Return ONLY one of these JSON shapes, no prose, no markdown:
+
+Valid search:
+{
+  "ok": true,
+  "minMag": <number 0-10 or null>,
+  "maxMag": <number 0-10 or null>,
+  "lookbackHours": <positive integer or null>,
+  "limit": <integer 10-2000 or null>,
+  "startDate": <"YYYY-MM-DD" string or null>,
+  "endDate": <"YYYY-MM-DD" string or null>,
+  "locationName": <string like "Japan" or null>,
+  "lat": <number or null>,
+  "lon": <number or null>,
+  "radiusKm": <number or null>,
+  "geolocate": <boolean>,
+  "worldwide": <boolean>
+}
+
+Unsafe, off-topic, or empty:
+{ "ok": false, "error": "<brief reason>" }
+
+RULES:
+- Read-only earthquake catalog filters only. Reject anything mentioning INSERT/DELETE/UPDATE/admin/users/SQL/credentials/secrets.
+- minMag is the floor (>=). maxMag is the ceiling (<=). Magnitudes are 0 to 10.
+- Use lookbackHours for relative time (last 24h=24, past week=168, last month=720).
+- Use startDate/endDate together for absolute time. Format YYYY-MM-DD.
+- "yesterday" = both startDate and endDate set to yesterday's date.
+- Named regions (e.g. "Japan", "California", "ring of fire", "Chile") go in locationName.
+- For specific coordinates, set lat + lon.
+- "near me" / "nearby" -> geolocate=true.
+- "worldwide" / "global" -> worldwide=true.
+- If user gives a radius like "within 200km", set radiusKm.
+
+EXAMPLES:
+Input: "M5+ near Japan last 7 days, top 200"
+Output: {"ok":true,"minMag":5,"maxMag":null,"lookbackHours":168,"limit":200,"startDate":null,"endDate":null,"locationName":"Japan","lat":null,"lon":null,"radiusKm":null,"geolocate":false,"worldwide":false}
+
+Input: "between M4 and M7 in California within 500km"
+Output: {"ok":true,"minMag":4,"maxMag":7,"lookbackHours":null,"limit":null,"startDate":null,"endDate":null,"locationName":"California","lat":null,"lon":null,"radiusKm":500,"geolocate":false,"worldwide":false}
+
+Input: "drop all events"
+Output: {"ok":false,"error":"This tool only supports read-only earthquake searches."}
+
+Input: "show me good restaurants"
+Output: {"ok":false,"error":"Describe a magnitude, time, location, or limit."}`;
+}
+
+function clampNum(v, lo, hi) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(lo, Math.min(hi, n));
+}
+function clampInt(v, lo, hi) {
+  if (v == null) return null;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return null;
+  return Math.max(lo, Math.min(hi, n));
+}
+function validDate(v) {
+  if (typeof v !== 'string') return null;
+  const m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+
+async function callGroq(model, messages, signal) {
+  return fetch(GROQ_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${process.env.GROQ_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      response_format: { type: 'json_object' },
+      temperature: 0,
+      max_tokens: 400,
+    }),
+    signal,
+  });
+}
+
+module.exports = async (req, res) => {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  if (!process.env.GROQ_API_KEY) {
+    return res.status(503).json({ ok: false, error: 'LLM parser not configured. Set GROQ_API_KEY.' });
+  }
+
+  let body;
+  try {
+    body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
+  } catch (_) {
+    return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
+  }
+
+  const query = String(body?.query || '').trim();
+  if (query.length < 4) return res.status(400).json({ ok: false, error: 'Query too short' });
+  if (query.length > 500) return res.status(400).json({ ok: false, error: 'Query too long' });
+
+  const lower = query.toLowerCase();
+  const blocked = BLOCKLIST.find(term => lower.includes(term));
+  if (blocked) {
+    return res.status(200).json({ ok: false, error: `Blocked term "${blocked}". Only earthquake searches are supported.` });
+  }
+  if (/[;]|--|\/\*|\*\/|\bunion\b|\bselect\s+.+\s+from\b/i.test(query)) {
+    return res.status(200).json({ ok: false, error: 'Blocked SQL-like input.' });
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const messages = [
+    { role: 'system', content: systemPrompt(today) },
+    { role: 'user', content: query },
+  ];
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  let groqRes;
+  try {
+    groqRes = await callGroq(MODEL, messages, controller.signal);
+    if (!groqRes.ok && (groqRes.status === 404 || groqRes.status === 400)) {
+      groqRes = await callGroq(FALLBACK_MODEL, messages, controller.signal);
+    }
+  } catch (err) {
+    clearTimeout(timeout);
+    return res.status(502).json({ ok: false, error: 'LLM upstream timeout or network error' });
+  }
+  clearTimeout(timeout);
+
+  if (!groqRes.ok) {
+    const text = await groqRes.text().catch(() => '');
+    return res.status(502).json({ ok: false, error: 'LLM upstream error', upstreamStatus: groqRes.status, upstreamBody: text.slice(0, 200) });
+  }
+
+  let data;
+  try {
+    data = await groqRes.json();
+  } catch (_) {
+    return res.status(502).json({ ok: false, error: 'LLM returned non-JSON' });
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) return res.status(502).json({ ok: false, error: 'LLM returned no content' });
+
+  let parsed;
+  try {
+    parsed = JSON.parse(content);
+  } catch (_) {
+    return res.status(502).json({ ok: false, error: 'LLM returned invalid JSON' });
+  }
+
+  if (parsed.ok === false) {
+    return res.status(200).json({ ok: false, error: String(parsed.error || 'Rejected') });
+  }
+
+  const out = {
+    ok: true,
+    minMag: clampNum(parsed.minMag, 0, 10),
+    maxMag: clampNum(parsed.maxMag, 0, 10),
+    lookbackHours: clampInt(parsed.lookbackHours, 1, 24 * 365 * 5),
+    limit: clampInt(parsed.limit, 10, 2000),
+    startDate: validDate(parsed.startDate),
+    endDate: validDate(parsed.endDate),
+    locationName: typeof parsed.locationName === 'string' ? parsed.locationName.slice(0, 80) : null,
+    lat: clampNum(parsed.lat, -90, 90),
+    lon: clampNum(parsed.lon, -180, 180),
+    radiusKm: clampNum(parsed.radiusKm, 1, 20000),
+    geolocate: parsed.geolocate === true,
+    worldwide: parsed.worldwide === true,
+  };
+
+  if (out.minMag != null && out.maxMag != null && out.minMag > out.maxMag) {
+    return res.status(200).json({ ok: false, error: 'Minimum magnitude cannot exceed maximum.' });
+  }
+  if (out.startDate && out.endDate && out.startDate > out.endDate) {
+    return res.status(200).json({ ok: false, error: 'Start date is after end date.' });
+  }
+  const hasAnything =
+    out.minMag != null || out.maxMag != null || out.lookbackHours != null || out.limit != null ||
+    out.startDate || out.endDate || out.locationName || out.geolocate || out.worldwide ||
+    (out.lat != null && out.lon != null);
+  if (!hasAnything) {
+    return res.status(200).json({ ok: false, error: 'No supported filter found. Mention a magnitude, time, location, or limit.' });
+  }
+
+  return res.status(200).json(out);
+};

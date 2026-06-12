@@ -2590,8 +2590,87 @@
     return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
   }
 
-  function applyNaturalQuery() {
-    const parsed = parseNaturalQuery(customEls.naturalQuery?.value || '');
+  function adaptLLMResult(data) {
+    const result = {
+      minMag: data.minMag,
+      maxMag: data.maxMag,
+      lookbackHours: data.lookbackHours,
+      limit: data.limit,
+      useDates: false,
+      startDate: null,
+      endDate: null,
+      location: null,
+      notes: [],
+    };
+    if (data.startDate && data.endDate) {
+      const start = new Date(`${data.startDate}T00:00:00Z`);
+      const end = new Date(`${data.endDate}T23:59:59Z`);
+      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+        result.useDates = true;
+        result.startDate = start;
+        result.endDate = end;
+      }
+    }
+    if (data.geolocate) {
+      result.location = { mode: 'geolocate', label: 'near your location' };
+    } else if (data.worldwide) {
+      result.location = { mode: 'none', label: 'worldwide' };
+    } else if (data.locationName) {
+      const lower = String(data.locationName).toLowerCase();
+      const found = NATURAL_LOCATIONS.find(item =>
+        item.terms.some(term => lower.includes(term) || term.includes(lower))
+      );
+      if (found) {
+        result.location = { ...found, label: data.locationName };
+      } else if (Number.isFinite(data.lat) && Number.isFinite(data.lon)) {
+        result.location = { mode: 'custom', lat: data.lat, lon: data.lon, radius: data.radiusKm || 500, label: data.locationName };
+      } else {
+        result.notes.push(`Location "${data.locationName}" not recognized. Pick a known region or set custom coordinates.`);
+      }
+    } else if (Number.isFinite(data.lat) && Number.isFinite(data.lon)) {
+      result.location = { mode: 'custom', lat: data.lat, lon: data.lon, radius: data.radiusKm || 500, label: `${data.lat.toFixed(2)}, ${data.lon.toFixed(2)}` };
+    }
+    if (result.location && Number.isFinite(data.radiusKm)) {
+      result.location.radius = data.radiusKm;
+    }
+    return result;
+  }
+
+  async function tryLLMParse(text) {
+    try {
+      const res = await fetch('/api/parse-query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: text }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!data) return { source: 'llm-unavailable' };
+      if (data.ok === true) return { source: 'llm', parsed: adaptLLMResult(data) };
+      if (data.ok === false && res.status === 200) {
+        return { source: 'llm-rejected', error: data.error || 'The model could not parse that query.' };
+      }
+      return { source: 'llm-unavailable' };
+    } catch (_) {
+      return { source: 'llm-unavailable' };
+    }
+  }
+
+  async function applyNaturalQuery() {
+    const text = customEls.naturalQuery?.value || '';
+    setNaturalStatus('Parsing…');
+    const llmResult = await tryLLMParse(text);
+    let parsed;
+    let source = 'rules';
+    if (llmResult.source === 'llm') {
+      parsed = llmResult.parsed;
+      source = 'llm';
+    } else {
+      parsed = parseNaturalQuery(text);
+      if (parsed.error && llmResult.source === 'llm-rejected') {
+        setNaturalStatus(llmResult.error, true);
+        return;
+      }
+    }
     if (parsed.error) {
       setNaturalStatus(parsed.error, true);
       return;
@@ -2635,8 +2714,13 @@
     }
     if (parsed.location) parts.push(parsed.location.label);
     if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
-    setNaturalStatus(`Applied: ${parts.join(', ')}. Review, then run the query.`);
-    setCustomStatus('Natural-language filters applied. Click Run Query to search.');
+    const via = source === 'llm' ? ' · AI' : ' · rules';
+    setNaturalStatus(`Applied${via}: ${parts.join(', ')}. Review, then run the query.`);
+    if (parsed.notes && parsed.notes.length) {
+      setCustomStatus(parsed.notes.join(' '));
+    } else {
+      setCustomStatus('Natural-language filters applied. Click Run Query to search.');
+    }
   }
 
   function setBuilderShapeStatus(message) {
