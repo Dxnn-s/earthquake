@@ -608,6 +608,94 @@
       .replace(/'/g, '&#039;');
   }
 
+  function timeAgo(iso) {
+    if (!iso) return '—';
+    const t = new Date(iso).getTime();
+    if (!Number.isFinite(t)) return '—';
+    const diff = Math.max(0, Date.now() - t);
+    const min = Math.round(diff / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min} min ago`;
+    const hr = Math.round(min / 60);
+    if (hr < 24) return `${hr} h ago`;
+    const day = Math.round(hr / 24);
+    return `${day} d ago`;
+  }
+
+  function shortPlace(place) {
+    if (!place) return 'Unknown location';
+    const s = String(place).replace(/^\d+\s?km\s+\w+\s+of\s+/i, '');
+    return s.split(',')[0].trim() || s;
+  }
+
+  function focusEvent(row) {
+    if (!row?.v1_id) return;
+    const params = new URLSearchParams({ event: String(row.v1_id) });
+    const lat = Number(row.latitude);
+    const lon = Number(row.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      params.set('lat', lat.toFixed(5));
+      params.set('lon', lon.toFixed(5));
+    }
+    history.replaceState(null, '', `#${params.toString()}`);
+    window.dispatchEvent(new Event('hashchange'));
+  }
+
+  function updateHomeStats(rows) {
+    const stat24 = document.getElementById('statEvents24');
+    const statStrong = document.getElementById('statStrongest');
+    const statLatest = document.getElementById('statLatest');
+    if (!rows.length) {
+      if (stat24) stat24.textContent = '0';
+      if (statStrong) statStrong.textContent = '—';
+      if (statLatest) statLatest.textContent = '—';
+      return;
+    }
+    const cutoff = Date.now() - 86400000;
+    let count24 = 0;
+    let strongest = null;
+    let strongestMag = -Infinity;
+    rows.forEach(r => {
+      const t = new Date(r.time_utc).getTime();
+      if (Number.isFinite(t) && t >= cutoff) count24 += 1;
+      const m = Number(r.best_mag ?? r.mag);
+      if (Number.isFinite(m) && m > strongestMag) {
+        strongestMag = m;
+        strongest = r;
+      }
+    });
+    if (stat24) stat24.textContent = String(count24 || rows.length);
+    if (statStrong && strongest) {
+      statStrong.textContent = `M${strongestMag.toFixed(1)} · ${shortPlace(strongest.place)}`;
+    }
+    if (statLatest) statLatest.textContent = timeAgo(rows[0].time_utc);
+  }
+
+  function renderHomeRecent(rows) {
+    const list = document.getElementById('homeRecentList');
+    if (!list) return;
+    const top = rows.slice(0, 5);
+    if (!top.length) {
+      list.innerHTML = '<li class="home-recent-loading">No recent events.</li>';
+      return;
+    }
+    list.innerHTML = top.map((r, i) => {
+      const m = Number(r.best_mag ?? r.mag);
+      const mag = Number.isFinite(m) ? `M${m.toFixed(1)}` : 'M?';
+      const place = escapeHtml(shortPlace(r.place));
+      const time = escapeHtml(timeAgo(r.time_utc));
+      return `<li data-idx="${i}"><span class="recent-mag">${escapeHtml(mag)}</span><span class="recent-place">${place}</span><span class="recent-time">${time}</span></li>`;
+    }).join('');
+    list.querySelectorAll('li[data-idx]').forEach(el => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.getAttribute('data-idx'));
+        focusEvent(top[idx]);
+      });
+    });
+    const meta = document.getElementById('homeRecentMeta');
+    if (meta) meta.textContent = `USGS · updated ${timeAgo(rows[0].time_utc)}`;
+  }
+
   function updatePointerHover(event) {
     if (!plottedEvents.length) return;
     const rect = globeCanvas.getBoundingClientRect();
@@ -684,9 +772,13 @@
           };
         }) : []);
       updateEventPoints(rows);
+      updateHomeStats(rows);
+      renderHomeRecent(rows);
     } catch (_) {
       if (signalCount) signalCount.textContent = 'Offline';
       if (signalMeta) signalMeta.textContent = 'Globe is running without live event points.';
+      const list = document.getElementById('homeRecentList');
+      if (list) list.innerHTML = '<li class="home-recent-loading">Could not load events.</li>';
     }
   }
 
