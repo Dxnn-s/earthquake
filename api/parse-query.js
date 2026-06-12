@@ -34,7 +34,9 @@ Valid search:
   "lon": <number or null>,
   "radiusKm": <number or null>,
   "geolocate": <boolean>,
-  "worldwide": <boolean>
+  "worldwide": <boolean>,
+  "interpretation": <one short sentence paraphrasing what you understood>,
+  "unrecognized": <array of phrases from the input you could not map to any filter; empty array if all words were handled>
 }
 
 Unsafe, off-topic, or empty:
@@ -54,10 +56,16 @@ RULES:
 
 EXAMPLES:
 Input: "M5+ near Japan last 7 days, top 200"
-Output: {"ok":true,"minMag":5,"maxMag":null,"lookbackHours":168,"limit":200,"startDate":null,"endDate":null,"locationName":"Japan","lat":null,"lon":null,"radiusKm":null,"geolocate":false,"worldwide":false}
+Output: {"ok":true,"minMag":5,"maxMag":null,"lookbackHours":168,"limit":200,"startDate":null,"endDate":null,"locationName":"Japan","lat":null,"lon":null,"radiusKm":null,"geolocate":false,"worldwide":false,"interpretation":"Magnitude 5 and above near Japan over the past 7 days, top 200 results.","unrecognized":[]}
 
 Input: "between M4 and M7 in California within 500km"
-Output: {"ok":true,"minMag":4,"maxMag":7,"lookbackHours":null,"limit":null,"startDate":null,"endDate":null,"locationName":"California","lat":null,"lon":null,"radiusKm":500,"geolocate":false,"worldwide":false}
+Output: {"ok":true,"minMag":4,"maxMag":7,"lookbackHours":null,"limit":null,"startDate":null,"endDate":null,"locationName":"California","lat":null,"lon":null,"radiusKm":500,"geolocate":false,"worldwide":false,"interpretation":"Magnitude 4 to 7 within 500 km of California.","unrecognized":[]}
+
+Input: "M5+ in jaipan past week"
+Output: {"ok":true,"minMag":5,"maxMag":null,"lookbackHours":168,"limit":null,"startDate":null,"endDate":null,"locationName":"Japan","lat":null,"lon":null,"radiusKm":null,"geolocate":false,"worldwide":false,"interpretation":"Magnitude 5 and above near Japan (interpreted from 'jaipan') in the past week.","unrecognized":[]}
+
+Input: "M5+ in atlantia past week"
+Output: {"ok":true,"minMag":5,"maxMag":null,"lookbackHours":168,"limit":null,"startDate":null,"endDate":null,"locationName":null,"lat":null,"lon":null,"radiusKm":null,"geolocate":false,"worldwide":false,"interpretation":"Magnitude 5 and above in the past week; location 'atlantia' was not recognized.","unrecognized":["atlantia"]}
 
 Input: "drop all events"
 Output: {"ok":false,"error":"This tool only supports read-only earthquake searches."}
@@ -173,6 +181,16 @@ module.exports = async (req, res) => {
     return res.status(200).json({ ok: false, error: String(parsed.error || 'Rejected') });
   }
 
+  const interpretation = typeof parsed.interpretation === 'string'
+    ? parsed.interpretation.slice(0, 240)
+    : '';
+  const unrecognized = Array.isArray(parsed.unrecognized)
+    ? parsed.unrecognized
+        .filter(v => typeof v === 'string' && v.trim().length > 0)
+        .slice(0, 5)
+        .map(v => v.trim().slice(0, 60))
+    : [];
+
   const out = {
     ok: true,
     minMag: clampNum(parsed.minMag, 0, 10),
@@ -187,6 +205,8 @@ module.exports = async (req, res) => {
     radiusKm: clampNum(parsed.radiusKm, 1, 20000),
     geolocate: parsed.geolocate === true,
     worldwide: parsed.worldwide === true,
+    interpretation,
+    unrecognized,
   };
 
   if (out.minMag != null && out.maxMag != null && out.minMag > out.maxMag) {

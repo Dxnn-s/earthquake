@@ -2601,6 +2601,8 @@
       endDate: null,
       location: null,
       notes: [],
+      interpretation: typeof data.interpretation === 'string' ? data.interpretation : '',
+      unrecognized: Array.isArray(data.unrecognized) ? data.unrecognized : [],
     };
     if (data.startDate && data.endDate) {
       const start = new Date(`${data.startDate}T00:00:00Z`);
@@ -2715,7 +2717,15 @@
     if (parsed.location) parts.push(parsed.location.label);
     if (parsed.limit != null) parts.push(`limit ${Math.round(parsed.limit)}`);
     const via = source === 'llm' ? ' · AI' : ' · rules';
-    setNaturalStatus(`Applied${via}: ${parts.join(', ')}. Review, then run the query.`);
+    const statusBits = [`Applied${via}: ${parts.join(', ')}.`];
+    if (source === 'llm' && parsed.interpretation) {
+      statusBits.push(`Read as: "${parsed.interpretation}"`);
+    }
+    if (parsed.unrecognized && parsed.unrecognized.length) {
+      statusBits.push(`Skipped: ${parsed.unrecognized.map(w => `"${w}"`).join(', ')}`);
+    }
+    statusBits.push('Review, then run the query.');
+    setNaturalStatus(statusBits.join(' '));
     if (parsed.notes && parsed.notes.length) {
       setCustomStatus(parsed.notes.join(' '));
     } else {
