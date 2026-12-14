@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>USGS Earthquake Data Explorer</title>
-    <link rel="stylesheet" href="assets/style.css?v=20260612g" />
+    <link rel="stylesheet" href="assets/style.css?v=20261214a" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
@@ -23,8 +23,8 @@
         <div>
           <h1>USGS Earthquake Data Explorer</h1>
           <p>Automatically updated with the latest data from the USGS.</p>
-          <p id="dataFreshness" class="freshness">Loading data freshness...</p>
-          <p id="dataSource" class="data-source">Source: checking...</p>
+          <p id="dataFreshness" class="freshness"></p>
+          <p id="dataSource" class="data-source"></p>
         </div>
         <div class="dev-tools-toggle" style="display:flex;gap:8px;align-items:center;">
           <button id="themeToggle" class="theme-toggle-btn">Light Mode</button>
@@ -222,7 +222,7 @@
       </div>
     </section>
 
-    <section class="system-status-strip" aria-label="System status">
+    <section class="system-status-strip" aria-label="System status" hidden>
       <div class="system-status-item">
         <span class="summary-label">Worker</span>
         <strong id="statusWorker">Checking...</strong>
@@ -512,7 +512,7 @@
             </label>
             <label>
               Phone number
-              <input type="tel" id="subPhone" autocomplete="tel" placeholder="5555550123" />
+              <input type="tel" id="subPhone" autocomplete="tel" placeholder="(555) 555-0123" />
             </label>
             <label class="subscription-wide">
               SMS route
@@ -938,8 +938,8 @@
     </footer>
 
     <!-- All asset cache-bust params share one suffix; bump in lockstep when shipping. -->
-    <script src="assets/seismic-shader.js?v=20260612g"></script>
-    <script src="assets/home-visuals.js?v=20260612g"></script>
-    <script src="assets/app.js?v=20260612g"></script>
+    <script src="assets/seismic-shader.js?v=20261214a"></script>
+    <script src="assets/home-visuals.js?v=20261214a"></script>
+    <script src="assets/app.js?v=20261214a"></script>
   </body>
   </html>

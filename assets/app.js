@@ -369,7 +369,8 @@
 
   function setDataSource(label, tone = 'neutral') {
     if (!els.dataSource) return;
-    els.dataSource.textContent = label ? `Source: ${label}` : '';
+    // The database is the normal path; only call out fallbacks.
+    els.dataSource.textContent = label && tone !== 'ok' ? `Source: ${label}` : '';
     els.dataSource.dataset.tone = tone;
   }
 
@@ -3878,7 +3879,8 @@
         const finished = worker.finished_at ? new Date(worker.finished_at) : null;
         const ageMs = finished ? Date.now() - finished.getTime() : Infinity;
         const tone = worker.status === 'success' && ageMs < 20 * 60 * 1000 ? 'healthy' : (worker.status === 'failed' ? 'error' : 'warning');
-        setStatusTile(els.statusWorker, worker.status === 'success' ? 'Healthy' : 'Failed', tone);
+        const workerLabel = worker.status === 'failed' ? 'Failed' : (tone === 'healthy' ? 'Healthy' : 'Stale');
+        setStatusTile(els.statusWorker, workerLabel, tone);
         setStatusTile(els.statusLastRun, finished ? relativeAge(finished) : '-', tone);
       } else if (data.schema && data.schema.worker_runs === false) {
         setStatusTile(els.statusWorker, 'Setup needed', 'warning');
@@ -3890,6 +3892,7 @@
       const latest = db.latest_last_updated || db.latest_event_time;
       setStatusTile(els.statusLatestEvent, latest ? relativeAge(new Date(latest)) : '-', latest ? 'healthy' : 'warning');
       setStatusTile(els.statusAlertHealth, `${activeSubs} active / ${failedCount} failed`, failedCount ? 'warning' : 'healthy');
+      els.statusWorker.closest('.system-status-strip')?.removeAttribute('hidden');
       renderDeveloperStatus(data);
       return data;
     } catch (err) {
@@ -4257,6 +4260,7 @@
 
       setStatus('');
       bindControls();
+      updateFreshness(state.data);
       updateChart();
       renderAnalysisPatterns();
       loadSystemStatus();

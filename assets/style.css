@@ -659,6 +659,12 @@ body::before {
   white-space: nowrap;
 }
 
+.freshness:empty,
+.data-source:empty,
+.system-status-strip[hidden] {
+  display: none;
+}
+
 .system-status-strip {
   margin: 0 auto 12px;
   padding: 0 12px;
