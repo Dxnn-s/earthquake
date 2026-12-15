@@ -11,7 +11,7 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  if (enterDashboard) enterDashboard.addEventListener('click', () => activateTab('overview'));
+  if (enterDashboard) enterDashboard.addEventListener('click', () => activateTab('map'));
   if (openAlerts) openAlerts.addEventListener('click', () => activateTab('alerts'));
 
   const tiltCards = Array.from(document.querySelectorAll('[data-tilt-card]'));
@@ -83,7 +83,6 @@
   }
 
   const THREE = window.THREE;
-  const additiveBlending = THREE.AdditiveBlending || THREE.NormalBlending;
   const LAND_DATA_VERSION = '20260514';
 
   async function loadLandData() {
@@ -163,35 +162,21 @@
     [[113, -12], [120, -24], [133, -32], [145, -39], [154, -28], [142, -18], [128, -12]],
   ];
 
+  function earthPalette() {
+    return document.documentElement.getAttribute('data-theme') === 'light'
+      ? { ocean: '#e9e2d0', land: '#cfc5ad', coast: 'rgba(40, 30, 10, 0.28)' }
+      : { ocean: '#16161b', land: '#2c2c33', coast: 'rgba(255, 255, 255, 0.22)' };
+  }
+
   function createEarthTexture(landData) {
     const size = 1024;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size / 2;
     const ctx = canvas.getContext('2d');
-    const ocean = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    ocean.addColorStop(0, '#071820');
-    ocean.addColorStop(0.5, '#0b2a30');
-    ocean.addColorStop(1, '#061015');
-    ctx.fillStyle = ocean;
+    const palette = earthPalette();
+    ctx.fillStyle = palette.ocean;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.12)';
-    ctx.lineWidth = 1;
-    for (let lon = -180; lon <= 180; lon += 30) {
-      const x = ((lon + 180) / 360) * canvas.width;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, canvas.height);
-      ctx.stroke();
-    }
-    for (let lat = -60; lat <= 60; lat += 30) {
-      const y = ((90 - lat) / 180) * canvas.height;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(canvas.width, y);
-      ctx.stroke();
-    }
 
     function project(point) {
       return [
@@ -230,9 +215,9 @@
       if (!Array.isArray(rings?.[0])) return;
       ctx.beginPath();
       rings.forEach(traceRing);
-      ctx.fillStyle = 'rgba(45, 212, 191, 0.3)';
+      ctx.fillStyle = palette.land;
       ctx.fill('evenodd');
-      ctx.strokeStyle = 'rgba(244, 247, 251, 0.42)';
+      ctx.strokeStyle = palette.coast;
       ctx.lineWidth = 1;
       rings.forEach(strokeRing);
     }
@@ -248,7 +233,7 @@
 
     if (!landData?.features?.length) {
       fallbackLandmasses.forEach(poly => drawPolygon([poly]));
-      ctx.strokeStyle = 'rgba(45, 212, 191, 0.58)';
+      ctx.strokeStyle = palette.coast;
       ctx.lineWidth = 0.85;
       fallbackCoastAccents.forEach(line => {
         ctx.beginPath();
@@ -259,14 +244,6 @@
         });
         ctx.stroke();
       });
-    }
-
-    for (let i = 0; i < 900; i += 1) {
-      const x = Math.random() * canvas.width;
-      const y = Math.random() * canvas.height;
-      const a = Math.random() * 0.05;
-      ctx.fillStyle = `rgba(255,255,255,${a})`;
-      ctx.fillRect(x, y, 1.2, 1.2);
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -289,147 +266,30 @@
   const group = new THREE.Group();
   scene.add(group);
 
-  const energyField = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.8, 6.8, 1, 1),
-    new THREE.ShaderMaterial({
-      uniforms: {
-        u_time: { value: 0 },
-        u_light: { value: 0 },
-      },
-      vertexShader: `
-        varying vec2 v_uv;
-        void main() {
-          v_uv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        precision highp float;
-        uniform float u_time;
-        uniform float u_light;
-        varying vec2 v_uv;
-
-        float hash(vec2 p) {
-          p = fract(p * vec2(127.1, 311.7));
-          p += dot(p, p + 19.19);
-          return fract(p.x * p.y);
-        }
-
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-            u.y
-          );
-        }
-
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.5;
-          mat2 r = mat2(0.76, -0.65, 0.65, 0.76);
-          for (int i = 0; i < 4; i++) {
-            v += a * noise(p);
-            p = r * p * 2.03 + 3.1;
-            a *= 0.5;
-          }
-          return v;
-        }
-
-        void main() {
-          vec2 p = v_uv * 2.0 - 1.0;
-          float t = u_time * 0.11;
-          vec2 flow = vec2(
-            fbm(p * 1.45 + vec2(t, -t * 0.4)),
-            fbm(p * 1.45 + vec2(-t * 0.55, t * 0.8) + 4.6)
-          );
-          vec2 warped = p + (flow - 0.5) * 0.58;
-          float field = fbm(warped * 2.1 + vec2(t * 0.8, -t * 0.5));
-          float bands = abs(sin((warped.x * 1.7 + warped.y * 2.4 + field * 2.2 - t * 2.2) * 8.0));
-          bands = smoothstep(0.83, 1.0, bands);
-          float rings = abs(sin((length(warped) - t * 0.32) * 28.0));
-          rings = smoothstep(0.92, 1.0, rings) * smoothstep(1.08, 0.18, length(warped));
-          float vignette = smoothstep(1.32, 0.25, length(p));
-          vec3 teal = mix(vec3(0.12, 0.95, 0.82), vec3(0.02, 0.42, 0.36), u_light);
-          vec3 amber = mix(vec3(1.0, 0.58, 0.12), vec3(0.72, 0.25, 0.02), u_light);
-          vec3 color = teal * bands * 0.42 + amber * rings * 0.32 + teal * field * 0.08;
-          float alpha = (bands * 0.22 + rings * 0.18 + field * 0.035) * vignette;
-          alpha *= mix(0.9, 0.55, u_light);
-          gl_FragColor = vec4(color, alpha);
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-      blending: additiveBlending,
-    })
-  );
-  energyField.position.set(0, 0, -1.9);
-  scene.add(energyField);
-
   const globe = new THREE.Mesh(
     new THREE.SphereGeometry(1.7, 72, 72),
-    new THREE.MeshPhongMaterial({
-      map: createEarthTexture(),
-      color: 0xffffff,
-      emissive: 0x082a2a,
-      emissiveIntensity: 0.18,
-      shininess: 24,
-      transparent: true,
-      opacity: 0.94,
-    })
+    new THREE.MeshBasicMaterial({ map: createEarthTexture() })
   );
   group.add(globe);
 
-  loadLandData().then(landData => {
-    if (!landData) return;
+  let landShapes = null;
+  function repaintEarth() {
     const previousTexture = globe.material.map;
-    globe.material.map = createEarthTexture(landData);
+    globe.material.map = createEarthTexture(landShapes);
     globe.material.needsUpdate = true;
     previousTexture?.dispose?.();
-  });
-
-  const wire = new THREE.Mesh(
-    new THREE.SphereGeometry(1.705, 36, 36),
-    new THREE.MeshBasicMaterial({
-      color: 0x99f6e4,
-      transparent: true,
-      opacity: 0.12,
-      wireframe: true,
-    })
-  );
-  group.add(wire);
-
-  scene.add(new THREE.AmbientLight(0x7dd3fc, 0.9));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-  keyLight.position.set(3, 2, 5);
-  scene.add(keyLight);
-
-  const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(1.86, 72, 72),
-    new THREE.MeshBasicMaterial({
-      color: 0x2dd4bf,
-      transparent: true,
-      opacity: 0.08,
-      side: THREE.BackSide,
-    })
-  );
-  group.add(halo);
-
-  const ringMaterial = new THREE.LineBasicMaterial({
-    color: 0xf59e0b,
-    transparent: true,
-    opacity: 0.44,
-  });
-  for (let i = 0; i < 4; i += 1) {
-    const curve = new THREE.EllipseCurve(0, 0, 2.1 + i * 0.18, 2.1 + i * 0.18, 0, Math.PI * 2, false, 0);
-    const points = curve.getPoints(160).map(point => new THREE.Vector3(point.x, point.y, 0));
-    const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), ringMaterial);
-    ring.rotation.x = Math.PI / 2 + i * 0.18;
-    ring.rotation.y = i * 0.42;
-    group.add(ring);
   }
+
+  loadLandData().then(landData => {
+    if (!landData) return;
+    landShapes = landData;
+    repaintEarth();
+  });
+
+  new MutationObserver(repaintEarth).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  });
 
   const eventGeometry = new THREE.BufferGeometry();
   const eventMaterial = new THREE.ShaderMaterial({
@@ -451,14 +311,11 @@
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float d = dot(p, p);
         if (d > 1.0) discard;
-        float core = smoothstep(0.72, 0.0, d);
-        float edge = smoothstep(1.0, 0.42, d) * 0.42;
-        gl_FragColor = vec4(v_color, core + edge);
+        gl_FragColor = vec4(v_color, smoothstep(1.0, 0.8, d) * 0.9);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: additiveBlending,
   });
   const events = new THREE.Points(eventGeometry, eventMaterial);
   group.add(events);
@@ -470,11 +327,6 @@
   hoverMarker.visible = false;
   group.add(hoverMarker);
 
-  const pulseGroup = new THREE.Group();
-  group.add(pulseGroup);
-  const pulseAxis = new THREE.Vector3(0, 0, 1);
-  const pulseGeometry = new THREE.RingGeometry(0.065, 0.078, 48);
-  const pulseRings = [];
 
   function eventMagnitude(row) {
     const mag = Number(row.best_mag ?? row.mag ?? 2.5);
@@ -486,50 +338,11 @@
   }
 
   function eventColorComponents(mag) {
-    if (mag >= 7) return [0, 0.24, 0.24];
-    if (mag >= 6) return [0, 0.38, 0.38];
-    if (mag >= 5) return [0.02, 0.55, 0.52];
-    if (mag >= 3) return [0.18, 0.78, 0.72];
-    return [0.62, 0.95, 0.88];
-  }
-
-  function eventColorHex(mag) {
-    if (mag >= 7) return 0x003d3d;
-    if (mag >= 6) return 0x006161;
-    if (mag >= 5) return 0x078c85;
-    if (mag >= 3) return 0x2dd4bf;
-    return 0x9ef2e0;
-  }
-
-  function clearPulseRings() {
-    pulseRings.forEach(ring => {
-      pulseGroup.remove(ring);
-      ring.material.dispose();
-    });
-    pulseRings.length = 0;
-  }
-
-  function addPulseRing(row, index) {
-    const mag = eventMagnitude(row);
-    const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.835 + mag * 0.016);
-    const material = new THREE.MeshBasicMaterial({
-      color: eventColorHex(mag),
-      transparent: true,
-      opacity: 0.34,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: additiveBlending,
-    });
-    const ring = new THREE.Mesh(pulseGeometry, material);
-    ring.position.copy(point);
-    ring.quaternion.setFromUnitVectors(pulseAxis, point.clone().normalize());
-    ring.userData = {
-      base: 1.5 + Math.pow(mag, 1.35) * 0.12,
-      phase: index * 0.27,
-      strength: Math.min(1, 0.44 + mag * 0.1),
-    };
-    pulseGroup.add(ring);
-    pulseRings.push(ring);
+    if (mag >= 7) return [0.94, 0.27, 0.27];
+    if (mag >= 6) return [0.98, 0.45, 0.09];
+    if (mag >= 5) return [0.96, 0.62, 0.04];
+    if (mag >= 3) return [0.99, 0.83, 0.3];
+    return [0.6, 0.6, 0.64];
   }
 
   const tooltip = document.createElement('div');
@@ -598,31 +411,6 @@
     tooltip.style.display = 'none';
     globeCanvas.style.cursor = 'grab';
   });
-
-  const sparkGeometry = new THREE.BufferGeometry();
-  const sparkPositions = [];
-  for (let i = 0; i < 900; i += 1) {
-    const r = 2.4 + Math.random() * 1.5;
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    sparkPositions.push(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-  }
-  sparkGeometry.setAttribute('position', new THREE.Float32BufferAttribute(sparkPositions, 3));
-  const sparks = new THREE.Points(
-    sparkGeometry,
-    new THREE.PointsMaterial({
-      color: 0xffffff,
-      size: 0.01,
-      transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
-    })
-  );
-  scene.add(sparks);
 
   function latLonToVector(lat, lon, radius) {
     const phi = (90 - lat) * Math.PI / 180;
@@ -778,19 +566,14 @@
       .filter(row => Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)))
       .slice(0, 180);
     plottedEvents = sorted;
-    clearPulseRings();
     sorted.forEach(row => {
       const mag = eventMagnitude(row);
-      const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.79 + mag * 0.016);
+      const point = latLonToVector(Number(row.latitude), Number(row.longitude), 1.72);
       const color = eventColorComponents(mag);
       positions.push(point.x, point.y, point.z);
       sizes.push(globeEventSize(mag));
       colors.push(color[0], color[1], color[2]);
     });
-    sorted
-      .filter(row => eventMagnitude(row) >= 3)
-      .slice(0, 38)
-      .forEach(addPulseRing);
     eventGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     eventGeometry.setAttribute('a_size', new THREE.Float32BufferAttribute(sizes, 1));
     eventGeometry.setAttribute('a_color', new THREE.Float32BufferAttribute(colors, 3));
@@ -821,7 +604,6 @@
   let frameId = null;
   function render(time) {
     frameId = null;
-    const t = time * 0.001;
     if (!isDragging) {
       manualRotation.y += 0.00065 + velocity.x;
       manualRotation.x += velocity.y;
@@ -830,18 +612,7 @@
       velocity.y *= 0.9;
     }
     group.rotation.y = manualRotation.y;
-    group.rotation.x = manualRotation.x + Math.sin(t * 0.12) * 0.035;
-    sparks.rotation.y = -t * 0.01;
-    halo.material.opacity = 0.08 + Math.sin(t * 0.55) * 0.025;
-    energyField.material.uniforms.u_time.value = t;
-    energyField.material.uniforms.u_light.value = document.documentElement.getAttribute('data-theme') === 'light' ? 1 : 0;
-    energyField.rotation.z = Math.sin(t * 0.08) * 0.08;
-    pulseRings.forEach(ring => {
-      const wave = (Math.sin(t * 2.2 + ring.userData.phase) + 1) * 0.5;
-      const scale = ring.userData.base + wave * 2.1;
-      ring.scale.setScalar(scale);
-      ring.material.opacity = (1 - wave) * 0.38 * ring.userData.strength;
-    });
+    group.rotation.x = manualRotation.x;
     renderer.render(scene, camera);
     if (!document.hidden) frameId = requestAnimationFrame(render);
   }

@@ -19,12 +19,12 @@
   function getChartColors() {
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
     return {
-      text:         isDark ? '#f6f8ff'                   : '#1a2744',
-      grid:         isDark ? 'rgba(36,52,82,0.6)'        : 'rgba(197,210,230,0.6)',
-      tooltipBg:    isDark ? 'rgba(12,18,34,0.95)'       : 'rgba(255,255,255,0.95)',
-      tooltipBorder:isDark ? '#2dd4bf'                   : '#0f766e',
-      accent:       isDark ? '#2dd4bf'                   : '#0f766e',
-      accentBg:     isDark ? 'rgba(45,212,191,0.12)'     : 'rgba(13,148,136,0.12)',
+      text:         isDark ? '#ecebe6'                   : '#1c1a16',
+      grid:         isDark ? 'rgba(255,255,255,0.06)'    : 'rgba(40,30,10,0.08)',
+      tooltipBg:    isDark ? '#121217'                   : '#fffdf7',
+      tooltipBorder:isDark ? 'rgba(255,255,255,0.12)'    : 'rgba(40,30,10,0.16)',
+      accent:       isDark ? '#f59e0b'                   : '#b45309',
+      accentBg:     isDark ? 'rgba(245,158,11,0.12)'     : 'rgba(180,83,9,0.1)',
       orange:       isDark ? '#f59e0b'                   : '#b45309',
       orangeBg:     isDark ? 'rgba(245,158,11,0.12)'     : 'rgba(180,83,9,0.1)',
     };
@@ -1078,9 +1078,9 @@
       if (!subCircle) {
         subCircle = L.circle(latLng, {
           radius: radius * 1000,
-          color: '#2dd4bf',
+          color: '#f59e0b',
           weight: 2,
-          fillColor: '#2dd4bf',
+          fillColor: '#f59e0b',
           fillOpacity: 0.14,
         }).addTo(subMap);
       }
@@ -1172,7 +1172,7 @@
       const minLon = Math.min(cornerA.lng, cornerB.lng);
       const maxLon = Math.max(cornerA.lng, cornerB.lng);
       L.rectangle([[minLat, minLon], [maxLat, maxLon]], {
-        color: '#2dd4bf', weight: 2, fillColor: '#2dd4bf', fillOpacity: 0.14,
+        color: '#f59e0b', weight: 2, fillColor: '#f59e0b', fillOpacity: 0.14,
       }).addTo(subShape.layer);
       subShape.shape = { type: 'rectangle', bbox: { minLat, minLon, maxLat, maxLon } };
       setMapStatus(`Rectangle alert area set (${(maxLat - minLat).toFixed(1)}° × ${(maxLon - minLon).toFixed(1)}°).`);
@@ -1187,7 +1187,7 @@
       }
       subShape.polygonPreview = L.polyline(
         points.map(p => [p.lat, p.lon]),
-        { color: '#2dd4bf', weight: 2, dashArray: '4 6' }
+        { color: '#f59e0b', weight: 2, dashArray: '4 6' }
       ).addTo(subMap);
     };
 
@@ -1196,7 +1196,7 @@
       subShape.layer.clearLayers();
       L.polygon(
         subShape.polygonPoints.map(p => [p.lat, p.lon]),
-        { color: '#2dd4bf', weight: 2, fillColor: '#2dd4bf', fillOpacity: 0.14 }
+        { color: '#f59e0b', weight: 2, fillColor: '#f59e0b', fillOpacity: 0.14 }
       ).addTo(subShape.layer);
       subShape.shape = { type: 'polygon', points: subShape.polygonPoints.slice() };
       if (subShape.polygonPreview) { subShape.polygonPreview.remove(); subShape.polygonPreview = null; }
@@ -1462,7 +1462,13 @@
       });
       panels.forEach(panel => panel.classList.toggle('active', panel.dataset.panel === name));
       if (name === 'map' && state.map) {
-        setTimeout(() => state.map.invalidateSize(), 80);
+        setTimeout(() => {
+          state.map.invalidateSize();
+          if (!state.mapFitted && state.mapBounds?.length) {
+            state.map.fitBounds(state.mapBounds, { padding: [28, 28], maxZoom: 5 });
+            state.mapFitted = true;
+          }
+        }, 80);
       }
       if (name === 'alerts') {
         window.dispatchEvent(new Event('subscription-map-visible'));
@@ -2938,9 +2944,9 @@
     builderMapState.layer.clearLayers();
     const circle = L.circle(centerLatLng, {
       radius: radiusKm * 1000,
-      color: '#2dd4bf',
+      color: '#f59e0b',
       weight: 2,
-      fillColor: '#2dd4bf',
+      fillColor: '#f59e0b',
       fillOpacity: 0.14,
     });
     builderMapState.layer.addLayer(circle);
@@ -3524,9 +3530,8 @@
           label: 'Magnitude',
           data: points,
           type: 'bar',
-          backgroundColor: 'rgba(45,212,191,0.42)',
-          borderColor: 'rgba(45,212,191,1)',
-          borderWidth: 1,
+          backgroundColor: getChartColors().accent,
+          borderWidth: 0,
           barThickness: 8,
           maxBarThickness: 12,
         }],
@@ -3644,11 +3649,11 @@
   }
 
   function markerColor(mag) {
-    if (mag >= 7) return '#002f2f';
-    if (mag >= 6) return '#005252';
-    if (mag >= 5) return '#00867d';
-    if (mag >= 3) return '#2dd4bf';
-    return '#b8fff2';
+    if (mag >= 7) return '#ef4444';
+    if (mag >= 6) return '#f97316';
+    if (mag >= 5) return '#f59e0b';
+    if (mag >= 3) return '#fcd34d';
+    return '#9a9aa3';
   }
 
   function markerRadius(mag) {
@@ -3890,7 +3895,8 @@
         setStatusTile(els.statusLastRun, '-', 'warning');
       }
       const latest = db.latest_last_updated || db.latest_event_time;
-      setStatusTile(els.statusLatestEvent, latest ? relativeAge(new Date(latest)) : '-', latest ? 'healthy' : 'warning');
+      const latestFresh = latest && Date.now() - new Date(latest).getTime() < 2 * 60 * 60 * 1000;
+      setStatusTile(els.statusLatestEvent, latest ? relativeAge(new Date(latest)) : '-', latestFresh ? 'healthy' : 'warning');
       setStatusTile(els.statusAlertHealth, `${activeSubs} active / ${failedCount} failed`, failedCount ? 'warning' : 'healthy');
       els.statusWorker.closest('.system-status-strip')?.removeAttribute('hidden');
       renderDeveloperStatus(data);
@@ -3974,7 +3980,8 @@
       bounds.push([lat, lon]);
     });
     setTimeout(() => map.invalidateSize(), 0);
-    if (bounds.length && !state.mapFitted) {
+    state.mapBounds = bounds;
+    if (bounds.length && !state.mapFitted && els.map.offsetWidth > 0) {
       map.fitBounds(bounds, { padding: [28, 28], maxZoom: 5 });
       state.mapFitted = true;
     }
