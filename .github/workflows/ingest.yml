@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: usgs-ingest
-  cancel-in-progress: true
+  # Let a slow run finish; the next tick waits instead of killing it mid-way.
+  cancel-in-progress: false
 
 jobs:
   ingest:

@@ -35,6 +35,9 @@ TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
 TWILIO_TO_NUMBERS = os.getenv("TWILIO_TO_NUMBERS")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+# Reports older than the look-back that never got clustered (a killed run) are
+# backfilled this many per run, without alerts.
+ORPHAN_BACKFILL_LIMIT = int(os.getenv("ORPHAN_BACKFILL_LIMIT", "200"))
 
 # Storage alert settings
 DB_STORAGE_WARN_MB = float(os.getenv("DB_STORAGE_WARN_MB", "400"))
@@ -1212,7 +1215,42 @@ def record_worker_run(conn, stats: Dict[str, Any]) -> None:
     conn.commit()
 
 
-def update_v1_clusters(conn, v0_ids: List[int]) -> None:
+def find_unclustered_v0_ids(
+    conn,
+    since: Optional[dt.datetime] = None,
+    before: Optional[dt.datetime] = None,
+    limit: Optional[int] = None,
+) -> List[int]:
+    """Reports stored in earthquakes_v0 that no v1 cluster owns yet.
+
+    upsert_feature commits each report on its own, but clustering happens at the
+    end of a run. A run killed in between leaves reports that later runs skip as
+    already seen, so they never reach the catalog unless something sweeps them up.
+    """
+    clauses = ["m.v0_id IS NULL"]
+    params: List[Any] = []
+    if since is not None:
+        clauses.append("e.time_utc >= %s")
+        params.append(since)
+    if before is not None:
+        clauses.append("e.time_utc < %s")
+        params.append(before)
+    sql = f"""
+        SELECT e.v0_id
+        FROM earthquakes_v0 e
+        LEFT JOIN v1_membership m ON m.v0_id = e.v0_id
+        WHERE {' AND '.join(clauses)}
+        ORDER BY e.time_utc DESC
+    """
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return [row["v0_id"] for row in cur.fetchall()]
+
+
+def update_v1_clusters(conn, v0_ids: List[int], send_alerts: bool = True) -> None:
     for v0_id in v0_ids:
         ev = load_event(conn, v0_id)
         if ev is None:
@@ -1240,7 +1278,8 @@ def update_v1_clusters(conn, v0_ids: List[int]) -> None:
                 prev_best_mag = row["best_mag"] if row else None
         attach_membership(conn, v0_id, match_v1)
         recompute_cluster(conn, match_v1)
-        trigger_alert_if_needed(conn, match_v1, prev_best_mag)
+        if send_alerts:
+            trigger_alert_if_needed(conn, match_v1, prev_best_mag)
 
 
 def ingest_once() -> None:
@@ -1278,8 +1317,14 @@ def ingest_once() -> None:
                         new_v0_ids.append(v0_id)
                 if not inserted_raw and not inserted_norm:
                     skipped += 1
-            if new_v0_ids:
-                update_v1_clusters(conn, new_v0_ids)
+            # Cluster this run's reports plus any in the window a killed run left behind.
+            pending = sorted(set(new_v0_ids) | set(find_unclustered_v0_ids(conn, since=start)))
+            if pending:
+                update_v1_clusters(conn, pending)
+            # Older leftovers go into the catalog quietly; alerting on them now would be old news.
+            backfill = find_unclustered_v0_ids(conn, before=start, limit=ORPHAN_BACKFILL_LIMIT)
+            if backfill:
+                update_v1_clusters(conn, backfill, send_alerts=False)
             digests_sent = send_due_digests(conn)
             record_worker_run(conn, {
                 "started_at": started_at,
@@ -1295,7 +1340,8 @@ def ingest_once() -> None:
         print(
             f"[USGS ingest] window={start.isoformat()}->{now.isoformat()} "
             f"fetched={fetched} inserted_raw={raw_inserted} inserted_norm={norm_inserted} "
-            f"skipped={skipped} digests_sent={digests_sent} "
+            f"skipped={skipped} clustered={len(pending)} backfilled={len(backfill)} "
+            f"digests_sent={digests_sent} "
             f"latest_event={latest_event_time} latest_last_updated={latest_last_updated}"
         )
     except Exception as exc:
