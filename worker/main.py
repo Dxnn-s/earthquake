@@ -631,7 +631,7 @@ def send_twilio_sms(payload: Dict[str, Any], recipients: Optional[List[str]] = N
             resp.raise_for_status()
             sent += 1
         except Exception as exc:
-            print(f"[alerts] Twilio SMS failed for {to_number}: {exc}")
+            print(f"[alerts] Twilio SMS failed for ...{str(to_number)[-4:]}: {exc}")
     if sent:
         print(f"[alerts] Twilio SMS sent to {sent} recipient(s)")
     return sent > 0
@@ -1050,7 +1050,7 @@ def send_twilio_sms_to(recipients: List[str], payload: Dict[str, Any], label: st
             resp.raise_for_status()
             sent += 1
         except Exception as exc:
-            print(f"[alerts] {label} failed for {to_number}: {exc}")
+            print(f"[alerts] {label} failed for ...{str(to_number)[-4:]}: {exc}")
     if sent:
         print(f"[alerts] {label} sent to {sent} recipient(s)")
     return sent > 0
